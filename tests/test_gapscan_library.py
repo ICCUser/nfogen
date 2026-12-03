@@ -31,11 +31,6 @@ class _FakeSonarr:
         return self._seasons
 
 
-@pytest.fixture(autouse=True)
-def history_file(tmp_path, monkeypatch):
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(tmp_path / "history.json"))
-
-
 def test_list_library_never_touches_c411():
     movie = RadarrMovieFile(movie_id=1, title="Movie", year=2020, imdb_id="tt001", tmdb_id=1)
     radarr = _FakeRadarr([movie])

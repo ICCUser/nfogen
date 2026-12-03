@@ -1,9 +1,12 @@
 """Historique persistant des titres deja traites par nfogen (Confirmer
 et/ou Envoyer a C411) -- AUTOMATION.md, sous-projet 8.
 
-Meme patron de persistance que `gapscan_results_store.py` : fichier JSON
-optionnel (`NFOGEN_UPLOAD_HISTORY_FILE`), tolerant a un fichier absent ou
-corrompu, jamais une erreur fatale pour le reste de nfogen.
+Stocke dans la base SQLite unique de nfogen (nfogen/db.py) : table
+`upload_history` (une ligne par cle de titre, `data` = JSON `{kind: {...}}`,
+`processed_at` = plus recent des horodatages de l'entree). Jamais bloquant :
+si la base est inutilisable, `record()` est un no-op journalise et les
+lectures renvoient False / None / [] -- jamais une erreur fatale pour le
+reste de nfogen.
 
 Grandit indefiniment pour l'instant (pas de purge/expiration -- volume
 attendu faible, un enregistrement par Confirmer/Envoi reussi, pas par
@@ -19,10 +22,14 @@ ne sont pas transmis a ces deux endroits)."""
 from __future__ import annotations
 
 import json
-import os
+import logging
+import sqlite3
 import time
-from pathlib import Path
 from typing import Any, Optional
+
+from . import db
+
+logger = logging.getLogger("nfogen.upload_history_store")
 
 
 def processed_key(
@@ -48,31 +55,43 @@ def key_str(key: tuple) -> str:
     return json.dumps(list(key))
 
 
-def _path() -> Optional[Path]:
-    root = os.environ.get("NFOGEN_UPLOAD_HISTORY_FILE")
-    return Path(root) if root else None
+def _processed_at(entry: dict[str, Any]) -> Optional[float]:
+    timestamps = [v["at"] for v in entry.values() if isinstance(v, dict) and "at" in v]
+    return max(timestamps) if timestamps else None
 
 
-def _load() -> dict[str, Any]:
-    path = _path()
-    if path is None or not path.is_file():
+def _upsert(conn: sqlite3.Connection, key: str, entry: dict[str, Any]) -> None:
+    conn.execute(
+        "INSERT INTO upload_history(key, processed_at, data) VALUES(?, ?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET "
+        "processed_at = excluded.processed_at, data = excluded.data",
+        (key, _processed_at(entry), json.dumps(entry, ensure_ascii=False)),
+    )
+
+
+def _read_entry(conn: sqlite3.Connection, key: str) -> dict[str, Any]:
+    row = conn.execute("SELECT data FROM upload_history WHERE key = ?", (key,)).fetchone()
+    if row is None:
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError, TypeError, ValueError):
+        entry = json.loads(row[0])
+    except (json.JSONDecodeError, TypeError, ValueError):
         return {}
+    return entry if isinstance(entry, dict) else {}
 
 
-def _save(data: dict[str, Any]) -> None:
-    path = _path()
-    if path is None:
-        return
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+def _import_entries(conn: sqlite3.Connection, data: dict[str, Any]) -> None:
+    """Insere/fusionne les entrees de l'ancien fichier JSON
+    (`{cle_str: {kind: {release_name, at, staged_path?}}}`) sur `conn`, SANS
+    ouvrir ni committer de transaction (appele par l'import legacy, deja a
+    l'interieur de db.connect()). Un kind deja en base n'est pas ecrase."""
+    for key_string, imported in data.items():
+        if not isinstance(imported, dict):
+            continue
+        entry = _read_entry(conn, key_string)
+        for kind, value in imported.items():
+            entry.setdefault(kind, value)
+        _upsert(conn, key_string, entry)
 
 
 def record(
@@ -93,27 +112,45 @@ def record(
     n'est pas immediate), meme apres un redemarrage du serveur nfogen.
     Voir pending_seed_entries()."""
     try:
-        data = _load()
-        entry = data.setdefault(key_str(key), {})
         value: dict[str, Any] = {"release_name": release_name, "at": at if at is not None else time.time()}
         if staged_path is not None:
             value["staged_path"] = staged_path
-        entry[kind] = value
-        _save(data)
-    except Exception:  # noqa: BLE001 -- jamais propager, voir docstring
-        pass
+        key_string = key_str(key)
+        conn = db.connect()
+        # Lecture + fusion + ecriture dans UNE transaction : pas de mise a
+        # jour perdue entre threads.
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            entry = _read_entry(conn, key_string)
+            entry[kind] = value
+            _upsert(conn, key_string, entry)
+            conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+    except Exception as exc:  # noqa: BLE001 -- jamais propager, voir docstring
+        logger.warning("Ecriture de l'historique d'upload impossible (%s)", type(exc).__name__)
 
 
 def is_processed(key: tuple) -> bool:
-    return bool(_load().get(key_str(key)))
+    try:
+        row = db.connect().execute(
+            "SELECT 1 FROM upload_history WHERE key = ? AND data <> '{}'", (key_str(key),)
+        ).fetchone()
+        return row is not None
+    except (sqlite3.Error, db.DatabaseUnavailable):
+        return False
 
 
 def last_processed_at(key: tuple) -> Optional[float]:
-    entry = _load().get(key_str(key))
-    if not entry:
+    try:
+        row = db.connect().execute(
+            "SELECT processed_at FROM upload_history WHERE key = ?", (key_str(key),)
+        ).fetchone()
+        return row[0] if row else None
+    except (sqlite3.Error, db.DatabaseUnavailable):
         return None
-    timestamps = [v["at"] for v in entry.values() if "at" in v]
-    return max(timestamps) if timestamps else None
 
 
 def pending_seed_entries() -> list[dict[str, Any]]:
@@ -124,9 +161,18 @@ def pending_seed_entries() -> list[dict[str, Any]]:
     du premier element de la cle decodee), `release_name`, `staged_path`
     (depuis l'entree "committed" -- `None` si absente, ex. enregistree
     avant l'ajout de ce champ), `sent_at`."""
-    data = _load()
+    try:
+        rows = db.connect().execute("SELECT key, data FROM upload_history ORDER BY rowid").fetchall()
+    except (sqlite3.Error, db.DatabaseUnavailable):
+        return []
     pending: list[dict[str, Any]] = []
-    for key_string, entry in data.items():
+    for key_string, raw in rows:
+        try:
+            entry = json.loads(raw)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
+        if not isinstance(entry, dict):
+            continue
         sent = entry.get("sent")
         if sent is None or "seeding" in entry:
             continue

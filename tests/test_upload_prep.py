@@ -498,7 +498,6 @@ def test_commit_regenerates_a_stale_unprocessed_staged_file(tmp_path, monkeypatc
 
 
 def test_commit_raises_a_clear_error_when_target_exists_and_already_processed(tmp_path, monkeypatch):
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(tmp_path / "history.json"))
     staging_dir = tmp_path / "staging"
     staging_dir.mkdir()
     _configure_staging(monkeypatch, staging_dir)
@@ -539,7 +538,6 @@ def test_commit_regenerates_a_stale_torrent_left_by_a_previous_attempt(tmp_path,
 
 
 def test_commit_raises_a_clear_error_when_torrent_exists_and_already_processed(tmp_path, monkeypatch):
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(tmp_path / "history.json"))
     staging_dir = tmp_path / "staging"
     staging_dir.mkdir()
     _configure_staging(monkeypatch, staging_dir)
@@ -1274,7 +1272,6 @@ def test_send_to_tracker_description_includes_hdr_format(tmp_path, monkeypatch):
 
 
 def test_send_to_tracker_records_history_on_success(tmp_path, monkeypatch):
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(tmp_path / "history.json"))
     staged = tmp_path / "Movie.2020.MULTI.VFF.1080p.BluRay.HDLight.AC3.x264-TEAM.mkv"
     staged.write_bytes(b"video")
     torrent = tmp_path / "Movie.2020.MULTI.VFF.1080p.BluRay.HDLight.AC3.x264-TEAM.torrent"
@@ -1330,7 +1327,6 @@ def test_send_to_tracker_records_history_on_success(tmp_path, monkeypatch):
 
 
 def test_send_to_tracker_without_identifiers_does_not_record_history(tmp_path, monkeypatch):
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(tmp_path / "history.json"))
     staged = tmp_path / "Movie.2020.MULTI.VFF.1080p.BluRay.HDLight.AC3.x264-TEAM.mkv"
     staged.write_bytes(b"video")
     torrent = tmp_path / "Movie.2020.MULTI.VFF.1080p.BluRay.HDLight.AC3.x264-TEAM.torrent"

@@ -167,7 +167,6 @@ def test_error_during_commit_sets_error_state_with_message(monkeypatch):
 # Historique "deja traite" (AUTOMATION.md, sous-projet 8)
 # --------------------------------------------------------------------------- #
 def test_start_records_history_on_done(monkeypatch, tmp_path):
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(tmp_path / "history.json"))
     _stub_resolve_staging_config(monkeypatch)
 
     def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):
@@ -186,7 +185,6 @@ def test_start_relays_identifiers_to_commit_upload(monkeypatch, tmp_path):
     """Necessaire pour que commit_upload() puisse decider si un fichier de
     mise en scene deja present est un dechet regenerable ou un titre deja
     traite (incident reel, 2026-09-06 : '[Errno 17] File exists')."""
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(tmp_path / "history.json"))
     _stub_resolve_staging_config(monkeypatch)
     captured: dict = {}
 
@@ -207,7 +205,6 @@ def test_start_relays_identifiers_to_commit_upload(monkeypatch, tmp_path):
 
 
 def test_start_without_identifiers_does_not_record_history(monkeypatch, tmp_path):
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(tmp_path / "history.json"))
     _stub_resolve_staging_config(monkeypatch)
 
     def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):
@@ -225,7 +222,6 @@ def test_start_records_staged_path_for_later_seed_queue_lookup(monkeypatch, tmp_
     """AUTOMATION.md, sous-projet 6 : le chemin de mise en scene doit
     survivre bien apres le Confirmer d'origine, pour la file d'attente
     'A mettre en seed' (la moderation C411 n'est pas immediate)."""
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(tmp_path / "history.json"))
     _stub_resolve_staging_config(monkeypatch)
 
     def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):

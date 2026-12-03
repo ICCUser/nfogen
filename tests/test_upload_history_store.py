@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 import json
+import threading
 
-import pytest
-
-from nfogen import upload_history_store
+from nfogen import db, upload_history_store
 
 
-@pytest.fixture(autouse=True)
-def history_file(tmp_path, monkeypatch):
-    path = tmp_path / "upload_history.json"
-    monkeypatch.setenv("NFOGEN_UPLOAD_HISTORY_FILE", str(path))
-    return path
+def _break_db(tmp_path, monkeypatch):
+    """Base inutilisable : NFOGEN_DATA_DIR pointe sur un fichier regulier."""
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setenv("NFOGEN_DATA_DIR", str(blocker))
+    db.reset_for_tests()
 
 
 def test_processed_key_for_movie():
@@ -57,26 +57,73 @@ def test_key_str_is_stable_json_serialization():
     assert upload_history_store.key_str(("movie", 42)) == json.dumps(["movie", 42])
 
 
-def test_not_configured_without_env_var(monkeypatch):
-    monkeypatch.delenv("NFOGEN_UPLOAD_HISTORY_FILE", raising=False)
-    # No-op silencieux : jamais d'exception, is_processed reste False.
+def test_record_never_raises_when_db_unusable(tmp_path, monkeypatch):
+    _break_db(tmp_path, monkeypatch)
     upload_history_store.record(("movie", 1), kind="committed", release_name="r")
     assert not upload_history_store.is_processed(("movie", 1))
+    assert upload_history_store.last_processed_at(("movie", 1)) is None
 
 
-def test_record_never_raises_on_write_failure(monkeypatch, history_file):
-    def boom(*args, **kwargs):
-        raise OSError("disk full")
+def test_record_same_kind_updates_not_duplicates():
+    key = ("movie", 42)
+    upload_history_store.record(key, kind="sent", release_name="r", at=1000.0)
+    upload_history_store.record(key, kind="sent", release_name="r", at=2000.0)
+    rows = db.connect().execute("SELECT key, processed_at, data FROM upload_history").fetchall()
+    assert len(rows) == 1
+    assert list(json.loads(rows[0]["data"])) == ["sent"]
+    assert rows[0]["processed_at"] == 2000.0
+    assert upload_history_store.last_processed_at(key) == 2000.0
 
-    monkeypatch.setattr("pathlib.Path.write_text", boom)
-    # Ne doit jamais lever -- un Confirmer/Envoi reussi ne doit jamais
-    # echouer a cause de l'ecriture de l'historique (spec, "Gestion des erreurs").
-    upload_history_store.record(("movie", 1), kind="committed", release_name="r")
+
+def test_record_merges_kinds():
+    key = ("movie", 42)
+    upload_history_store.record(key, kind="committed", release_name="R", staged_path="/staging/R.mkv")
+    upload_history_store.record(key, kind="sent", release_name="R")
+    assert upload_history_store.pending_seed_entries()[0]["staged_path"] == "/staging/R.mkv"
 
 
-def test_load_tolerates_corrupt_file(history_file):
-    history_file.write_text("not json", encoding="utf-8")
-    assert not upload_history_store.is_processed(("movie", 1))
+def test_concurrent_records_do_not_lose_entries():
+    def work(t):
+        for i in range(100):
+            upload_history_store.record(("movie", t * 1000 + i), kind="sent", release_name="r")
+
+    threads = [threading.Thread(target=work, args=(t,)) for t in range(4)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert sum(upload_history_store.is_processed(("movie", t * 1000 + i))
+               for t in range(4) for i in range(100)) == 400
+
+
+def test_concurrent_records_same_key_merge_all_kinds():
+    key = ("movie", 1)
+    kinds = ["committed", "sent", "seeding", "extra"]
+    threads = [threading.Thread(target=upload_history_store.record, args=(key,),
+                                kwargs={"kind": k, "release_name": "r"}) for k in kinds]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    row = db.connect().execute("SELECT data FROM upload_history").fetchone()
+    assert sorted(json.loads(row["data"])) == sorted(kinds)
+
+
+def test_import_entries_merges_on_given_connection():
+    conn = db.connect()
+    upload_history_store._import_entries(conn, {
+        '["movie", 5]': {"committed": {"release_name": "A", "at": 10.0, "staged_path": "/s"},
+                         "sent": {"release_name": "A", "at": 30.0}},
+    })
+    conn.commit()
+    assert upload_history_store.last_processed_at(("movie", 5)) == 30.0
+    upload_history_store.record(("movie", 5), kind="seeding", release_name="A", at=5.0)
+    assert upload_history_store.last_processed_at(("movie", 5)) == 30.0
+
+
+def test_pending_seed_entries_empty_when_db_unusable(tmp_path, monkeypatch):
+    _break_db(tmp_path, monkeypatch)
+    assert upload_history_store.pending_seed_entries() == []
 
 
 # --------------------------------------------------------------------------- #
@@ -122,8 +169,3 @@ def test_pending_seed_entries_series_media_type_and_staged_path_none_when_absent
 
     assert entries[0]["media_type"] == "series"
     assert entries[0]["staged_path"] is None
-
-
-def test_pending_seed_entries_empty_without_env_var(monkeypatch):
-    monkeypatch.delenv("NFOGEN_UPLOAD_HISTORY_FILE", raising=False)
-    assert upload_history_store.pending_seed_entries() == []

@@ -2963,7 +2963,7 @@ class _FakeQBittorrentClient:
 
 def test_gapscan_seed_queue_lists_pending_entries(reload_api, tmp_path):
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_UPLOAD_HISTORY_FILE=str(tmp_path / "history.json"),
+        NFOGEN_API_TOKEN=None,
     )
     mod.upload_history_store.record(
         ("movie", 42), kind="committed", release_name="R", staged_path=str(tmp_path / "staging" / "R.mkv")
@@ -2980,7 +2980,7 @@ def test_gapscan_seed_queue_lists_pending_entries(reload_api, tmp_path):
 
 def test_gapscan_seed_queue_add_400_without_qbittorrent_configured(reload_api, tmp_path):
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_UPLOAD_HISTORY_FILE=str(tmp_path / "history.json"),
+        NFOGEN_API_TOKEN=None,
         NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
@@ -3005,7 +3005,7 @@ def _configure_qbittorrent(client: TestClient) -> None:
 
 def test_gapscan_seed_queue_add_success(reload_api, monkeypatch, tmp_path):
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_UPLOAD_HISTORY_FILE=str(tmp_path / "history.json"),
+        NFOGEN_API_TOKEN=None,
         NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
@@ -3037,7 +3037,7 @@ def test_gapscan_seed_queue_add_success(reload_api, monkeypatch, tmp_path):
 
 def test_gapscan_seed_queue_add_404_unknown_key(reload_api, tmp_path):
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_UPLOAD_HISTORY_FILE=str(tmp_path / "history.json"),
+        NFOGEN_API_TOKEN=None,
         NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
@@ -3053,7 +3053,7 @@ def test_gapscan_seed_queue_add_404_unknown_key(reload_api, tmp_path):
 
 def test_gapscan_seed_queue_add_400_missing_staged_path(reload_api, tmp_path):
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_UPLOAD_HISTORY_FILE=str(tmp_path / "history.json"),
+        NFOGEN_API_TOKEN=None,
         NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
@@ -3072,7 +3072,7 @@ def test_gapscan_seed_queue_add_400_missing_staged_path(reload_api, tmp_path):
 
 def test_gapscan_seed_queue_add_400_on_qbittorrent_error(reload_api, monkeypatch, tmp_path):
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_UPLOAD_HISTORY_FILE=str(tmp_path / "history.json"),
+        NFOGEN_API_TOKEN=None,
         NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
