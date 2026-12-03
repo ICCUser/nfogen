@@ -26,7 +26,7 @@ class DatabaseUnavailable(RuntimeError):
 
 
 def _migration_1(conn: sqlite3.Connection) -> None:
-    conn.executescript(
+    for stmt in (
         """
         CREATE TABLE meta (
             key TEXT PRIMARY KEY,
@@ -61,7 +61,9 @@ def _migration_1(conn: sqlite3.Connection) -> None:
             data TEXT NOT NULL
         );
         """
-    )
+    ).split(";"):
+        if stmt.strip():
+            conn.execute(stmt)
 
 
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_migration_1]
@@ -70,7 +72,7 @@ SCHEMA_VERSION: int = len(MIGRATIONS)
 # Etat global, protege par _lock (RLock : legacy_import peut rappeler connect()).
 _lock = threading.RLock()
 _local = threading.local()
-_conns: list[sqlite3.Connection] = []
+_conns: list[tuple[threading.Thread, sqlite3.Connection]] = []
 _generation = 0
 _ready_generation = -1
 _logged_generation = -1
@@ -122,11 +124,32 @@ def _open() -> sqlite3.Connection:
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
+    """Chaque migration est atomique : BEGIN explicite, user_version dans la
+    meme transaction, ROLLBACK sur toute erreur (executescript() committerait
+    en cours de route, d'ou des execute() individuels)."""
     current = conn.execute("PRAGMA user_version").fetchone()[0]
     for n in range(current, len(MIGRATIONS)):
-        with conn:
+        conn.execute("BEGIN")
+        try:
             MIGRATIONS[n](conn)
             conn.execute(f"PRAGMA user_version = {n + 1}")
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+
+
+def _prune_dead_threads() -> None:
+    """Ferme et oublie les connexions des threads termines (appele sous _lock)."""
+    for entry in list(_conns):
+        thread, conn = entry
+        if not thread.is_alive():
+            _conns.remove(entry)
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
 
 
 def connect() -> sqlite3.Connection:
@@ -138,31 +161,41 @@ def connect() -> sqlite3.Connection:
     try:
         with _lock:
             gen = _generation
+            _prune_dead_threads()
             conn = _open()
-            _conns.append(conn)
+            _conns.append((threading.current_thread(), conn))
             _local.conn = conn
             _local.generation = gen
             if _ready_generation != gen:
                 try:
                     _migrate(conn)
+                except BaseException:
+                    _discard(conn)
+                    raise
+                try:
                     from . import legacy_import  # import local : evite le cycle
 
                     legacy_import.run(conn)
-                except Exception:
-                    _discard(conn)
-                    raise
+                except Exception as exc:
+                    # Jamais bloquant : message seul, aucun contenu de ligne.
+                    if conn.in_transaction:
+                        conn.rollback()
+                    _log.warning(
+                        "Import legacy en echec (%s): %s", type(exc).__name__, exc
+                    )
                 _ready_generation = gen
             return conn
     except DatabaseUnavailable:
         raise
-    except (sqlite3.Error, OSError) as exc:
+    except Exception as exc:
         raise DatabaseUnavailable(f"base SQLite indisponible: {exc}") from exc
 
 
 def _discard(conn: sqlite3.Connection) -> None:
     _local.conn = None
-    if conn in _conns:
-        _conns.remove(conn)
+    for entry in list(_conns):
+        if entry[1] is conn:
+            _conns.remove(entry)
     try:
         conn.close()
     except sqlite3.Error:
@@ -207,7 +240,7 @@ def reset_for_tests() -> None:
     global _generation
     with _lock:
         _generation += 1
-        for conn in _conns:
+        for _thread, conn in _conns:
             try:
                 conn.close()
             except sqlite3.Error:

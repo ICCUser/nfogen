@@ -1,4 +1,6 @@
+import logging
 import os
+import sqlite3
 import stat
 import threading
 
@@ -30,6 +32,7 @@ def test_pragmas_applied():
     assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
     assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1
 
 
 def test_one_connection_per_thread():
@@ -75,3 +78,96 @@ def test_meta_round_trip():
 
 def test_collection_never_uses_real_data_dir(tmp_path):
     assert str(db.data_dir()).startswith(str(tmp_path))
+
+
+def test_failing_migration_is_atomic(monkeypatch):
+    def bad(conn):
+        conn.execute("CREATE TABLE zzz (x)")
+        raise ValueError("boom")
+
+    monkeypatch.setattr(db, "MIGRATIONS", [bad])
+    with pytest.raises(db.DatabaseUnavailable):
+        db.connect()
+    raw = sqlite3.connect(str(db.db_path()))
+    try:
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert raw.execute(
+            "SELECT count(*) FROM sqlite_master WHERE name='zzz'"
+        ).fetchone()[0] == 0
+    finally:
+        raw.close()
+
+
+def test_legacy_import_error_is_swallowed_and_logged_once(monkeypatch, caplog):
+    from nfogen import legacy_import
+
+    calls = []
+
+    def boom(conn):
+        calls.append(1)
+        raise ValueError("kaboom")
+
+    monkeypatch.setattr(legacy_import, "run", boom)
+    with caplog.at_level(logging.WARNING, logger="nfogen.db"):
+        conn = db.connect()
+        assert db.connect() is conn
+        t = threading.Thread(target=db.connect)
+        t.start()
+        t.join()
+    assert len(calls) == 1
+    assert sum("kaboom" in r.getMessage() for r in caplog.records) == 1
+    assert conn.execute("SELECT 1").fetchone()[0] == 1
+
+
+def test_is_available_logs_once_per_generation(tmp_path, monkeypatch, caplog):
+    f = tmp_path / "afile"
+    f.write_text("x")
+    monkeypatch.setenv("NFOGEN_DATA_DIR", str(f))
+    db.reset_for_tests()
+    with caplog.at_level(logging.WARNING, logger="nfogen.db"):
+        assert db.is_available() is False
+        assert db.is_available() is False
+    assert len([r for r in caplog.records if r.name == "nfogen.db"]) == 1
+
+
+def test_set_meta_with_conn_does_not_commit():
+    conn = db.connect()
+    db.set_meta("pending", "x", conn=conn)
+    conn.rollback()
+    assert db.get_meta("pending") is None
+
+
+def test_reset_closes_connections_of_other_threads():
+    box = []
+    done = threading.Event()
+    release = threading.Event()
+
+    def worker():
+        box.append(db.connect())
+        done.set()
+        release.wait(5)
+
+    t = threading.Thread(target=worker)
+    t.start()
+    assert done.wait(5)
+    try:
+        db.reset_for_tests()
+        with pytest.raises(sqlite3.ProgrammingError):
+            box[0].execute("SELECT 1")
+    finally:
+        release.set()
+        t.join()
+
+
+def test_dead_thread_connection_is_closed_and_untracked():
+    box = []
+    t = threading.Thread(target=lambda: box.append(db.connect()))
+    t.start()
+    t.join()
+    dead = box[0]
+    t2 = threading.Thread(target=db.connect)
+    t2.start()
+    t2.join()
+    with pytest.raises(sqlite3.ProgrammingError):
+        dead.execute("SELECT 1")
+    assert all(c is not dead for _, c in db._conns)
