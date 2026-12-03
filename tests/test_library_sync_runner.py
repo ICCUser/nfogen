@@ -44,7 +44,6 @@ def _reset_state(monkeypatch):
     defaut, etat de synchro remis a zero."""
     monkeypatch.delenv("NFOGEN_RADARR_URL", raising=False)
     monkeypatch.delenv("NFOGEN_SONARR_URL", raising=False)
-    monkeypatch.delenv("NFOGEN_LIBRARY_INVENTORY_FILE", raising=False)
     library_sync_runner._state.last_attempt_at = None
     library_sync_runner._state.last_attempt_error = None
     yield
@@ -60,7 +59,6 @@ def test_sync_now_returns_none_and_sets_error_without_any_config():
 def test_sync_now_returns_items_and_saves_on_success(monkeypatch, tmp_path):
     monkeypatch.setenv("NFOGEN_RADARR_URL", "http://radarr.local")
     monkeypatch.setenv("NFOGEN_RADARR_API_KEY", "y")
-    monkeypatch.setenv("NFOGEN_LIBRARY_INVENTORY_FILE", str(tmp_path / "inv.json"))
     monkeypatch.setattr(library_sync_runner, "RadarrClient", _FakeRadarr)
 
     result = library_sync_runner.sync_now()
@@ -75,8 +73,6 @@ def test_sync_now_returns_items_and_saves_on_success(monkeypatch, tmp_path):
 
 
 def test_sync_now_does_not_overwrite_existing_cache_on_failure(monkeypatch, tmp_path):
-    inventory_file = tmp_path / "inv.json"
-    monkeypatch.setenv("NFOGEN_LIBRARY_INVENTORY_FILE", str(inventory_file))
     existing_item = LibraryItem(
         media_type="movie", title="Deja-la", year=2000, season_number=None,
         imdb_id=None, tvdb_id=None, tmdb_id=None, genres=[], added_at=None,

@@ -2634,7 +2634,6 @@ def test_gapscan_library_uses_persisted_cache_without_calling_radarr(reload_api,
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
         NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
-        NFOGEN_LIBRARY_INVENTORY_FILE=str(tmp_path / "inv.json"),
     )
 
     class _ExplodingRadarr:
@@ -2678,7 +2677,6 @@ def test_gapscan_library_reflects_a_scan_finished_after_the_cache_sync(reload_ap
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
         NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
-        NFOGEN_LIBRARY_INVENTORY_FILE=str(tmp_path / "inv.json"),
     )
     scanned = GapResult(
         media_type="movie", title="Matrix", year=1999, season_number=None,
@@ -2716,7 +2714,6 @@ def test_gapscan_library_syncs_once_when_cache_is_empty(reload_api, monkeypatch,
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
         NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
-        NFOGEN_LIBRARY_INVENTORY_FILE=str(tmp_path / "inv.json"),
     )
     monkeypatch.setattr(mod, "RadarrClient", _FakeGapscanRadarr)
     client = TestClient(mod.app)
@@ -2734,7 +2731,6 @@ def test_gapscan_library_refresh_endpoint_triggers_a_sync(reload_api, monkeypatc
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
         NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
-        NFOGEN_LIBRARY_INVENTORY_FILE=str(tmp_path / "inv.json"),
     )
     monkeypatch.setattr(mod, "RadarrClient", _FakeGapscanRadarr)
     client = TestClient(mod.app)

@@ -703,10 +703,9 @@ def _require_gapscan_available() -> None:
 @app.on_event("startup")
 def _start_library_sync() -> None:
     """Demarre la synchro en tache de fond de l'inventaire Bibliotheque
-    UNIQUEMENT si NFOGEN_LIBRARY_INVENTORY_FILE est configuree -- sinon
-    (deploiement qui n'a pas encore adopte cette option) rien ne change :
+    UNIQUEMENT si la base SQLite est utilisable -- sinon rien ne change :
     GET /gapscan/library continue de fonctionner en direct, exactement
-    comme avant (voir library_inventory_store.py, "opt-in, jamais
+    comme avant (voir library_inventory_store.py, "jamais
     bloquant"). Verifie empiriquement (2026-09-12) : TestClient(app) SANS
     `with` -- le patron utilise par toute la suite de tests existante --
     ne declenche PAS cet evenement, donc cet ajout n'affecte aucun test
@@ -987,7 +986,7 @@ def gapscan_library_endpoint(
     (voir library_inventory_store.py/library_sync_runner.py, AUTOMATION.md
     sous-projet 8) -- ZERO appel Radarr/Sonarr en fonctionnement normal.
     Si le cache n'a encore jamais ete rempli (tout premier demarrage, ou
-    NFOGEN_LIBRARY_INVENTORY_FILE non configuree) : un appel live
+    base SQLite inutilisable) : un appel live
     exceptionnel amorce/remplace le cache pour cette requete. La reponse
     inclut `synced_at`/`last_attempt_at`/`last_attempt_error` pour afficher
     la fraicheur des donnees cote frontend. `q` : recherche texte sur le

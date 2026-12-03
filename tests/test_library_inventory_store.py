@@ -3,6 +3,9 @@ Bibliotheque -- meme patron que gapscan_results_store.py, mais un fichier
 separe : voir docs/superpowers/specs/2026-09-12-library-inventory-cache-design.md)."""
 from __future__ import annotations
 
+import threading
+from dataclasses import replace
+
 from nfogen.gapscan_library import LibraryItem
 from nfogen.quality import ReleaseQuality
 
@@ -25,8 +28,7 @@ def _sample_item() -> LibraryItem:
     )
 
 
-def test_save_then_load_round_trips(monkeypatch, tmp_path):
-    monkeypatch.setenv("NFOGEN_LIBRARY_INVENTORY_FILE", str(tmp_path / "library_inventory.json"))
+def test_save_then_load_round_trips():
     from nfogen import library_inventory_store
 
     item = _sample_item()
@@ -39,42 +41,87 @@ def test_save_then_load_round_trips(monkeypatch, tmp_path):
     assert items == [item]
 
 
-def test_is_configured_reflects_env_var(monkeypatch, tmp_path):
+def test_is_configured_true_when_db_usable():
     from nfogen import library_inventory_store
 
-    monkeypatch.delenv("NFOGEN_LIBRARY_INVENTORY_FILE", raising=False)
-    assert library_inventory_store.is_configured() is False
-
-    monkeypatch.setenv("NFOGEN_LIBRARY_INVENTORY_FILE", str(tmp_path / "x.json"))
     assert library_inventory_store.is_configured() is True
 
 
-def test_load_returns_none_when_not_configured(monkeypatch):
+def test_load_none_when_never_saved():
     from nfogen import library_inventory_store
 
-    monkeypatch.delenv("NFOGEN_LIBRARY_INVENTORY_FILE", raising=False)
     assert library_inventory_store.load() is None
 
 
-def test_load_returns_none_when_file_absent(monkeypatch, tmp_path):
+def test_saved_empty_is_not_never_saved():
     from nfogen import library_inventory_store
 
-    monkeypatch.setenv("NFOGEN_LIBRARY_INVENTORY_FILE", str(tmp_path / "does-not-exist.json"))
-    assert library_inventory_store.load() is None
+    library_inventory_store.save([], 12.0)
+    assert library_inventory_store.load() == ([], 12.0)
 
 
-def test_load_returns_none_on_corrupted_json(monkeypatch, tmp_path):
+def test_save_replaces_previous_content():
     from nfogen import library_inventory_store
 
-    path = tmp_path / "library_inventory.json"
-    path.write_text("{not valid json", encoding="utf-8")
-    monkeypatch.setenv("NFOGEN_LIBRARY_INVENTORY_FILE", str(path))
-    assert library_inventory_store.load() is None
+    a = _sample_item()
+    b = replace(_sample_item(), title="Autre", key="k2")
+    library_inventory_store.save([a], 1.0)
+    library_inventory_store.save([b], 2.0)
+    assert library_inventory_store.load() == ([b], 2.0)
 
 
-def test_save_is_a_noop_when_not_configured(monkeypatch):
+def test_load_preserves_order():
     from nfogen import library_inventory_store
 
-    monkeypatch.delenv("NFOGEN_LIBRARY_INVENTORY_FILE", raising=False)
-    library_inventory_store.save([_sample_item()], synced_at=1700000000.0)  # ne doit pas lever
+    items = [replace(_sample_item(), title=f"T{i}", key=f"k{i}") for i in (5, 1, 3, 2, 4)]
+    library_inventory_store.save(items, 1.0)
+    loaded, _ = library_inventory_store.load()
+    assert [i.title for i in loaded] == ["T5", "T1", "T3", "T2", "T4"]
+
+
+def test_load_during_save_sees_old_or_new():
+    from nfogen import library_inventory_store
+
+    base = _sample_item()
+    old = [replace(base, title=f"old{i}", key=f"o{i}") for i in range(10)]
+    new = [replace(base, title=f"new{i}", key=f"n{i}") for i in range(5000)]
+    library_inventory_store.save(old, 1.0)
+    stop = threading.Event()
+    errors: list[BaseException] = []
+
+    def writer():
+        try:
+            while not stop.is_set():
+                library_inventory_store.save(new, 2.0)
+        except BaseException as exc:  # pragma: no cover
+            errors.append(exc)
+
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        for _ in range(50):
+            loaded = library_inventory_store.load()
+            assert loaded is not None
+            items, ts = loaded
+            if ts == 1.0:
+                assert [i.title for i in items] == [i.title for i in old]
+            else:
+                assert ts == 2.0
+                assert len(items) == 5000 and items[0].title == "new0"
+    finally:
+        stop.set()
+        t.join()
+    assert not errors
+
+
+def test_noop_when_db_unusable(monkeypatch, tmp_path):
+    from nfogen import db, library_inventory_store
+
+    blocker = tmp_path / "regular-file"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setenv("NFOGEN_DATA_DIR", str(blocker))
+    db.reset_for_tests()
+
+    library_inventory_store.save([_sample_item()], synced_at=1.0)  # ne doit pas lever
     assert library_inventory_store.load() is None
+    assert library_inventory_store.is_configured() is False
