@@ -11,6 +11,7 @@ Usage : python scripts/bench_storage.py [--results N] [--inventory N] [--history
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import platform
 import statistics
@@ -49,9 +50,10 @@ def main() -> int:
     parser.add_argument("--history", type=int, default=2000)
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="nfogen-bench-") as tmpname:
+    with tempfile.TemporaryDirectory(prefix="nfogen-bench-", ignore_cleanup_errors=True) as tmpname:
         tmp = Path(tmpname)
         _poser_env(tmp)
+        logging.getLogger("httpx").setLevel(logging.WARNING)
 
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
         from nfogen import (
@@ -104,56 +106,72 @@ def main() -> int:
         cles = [("movie", i) for i in range(args.history)]
 
         mesures: list[tuple[str, float]] = []
+        compteur = [0]
 
-        mesures.append((f"gapscan_results.save ({args.results})",
-                        _mediane_ms(lambda: gapscan_results_store.save(results))))
-        mesures.append(("gapscan_results.load",
-                        _mediane_ms(gapscan_results_store.load)))
-        mesures.append((f"library_inventory.save ({args.inventory})",
-                        _mediane_ms(lambda: library_inventory_store.save(items, time.time()))))
-        mesures.append(("library_inventory.load",
-                        _mediane_ms(library_inventory_store.load)))
+        def etat_vierge() -> None:
+            """Nouveau sous-dossier de donnees a chaque repetition (aucun etat
+            partage entre repetitions, aucun fichier a supprimer). Si nfogen.db
+            existe (version SQLite), ses connexions/chemins caches sont purges."""
+            compteur[0] += 1
+            sous = tmp / f"rep{compteur[0]}"
+            sous.mkdir()
+            _poser_env(sous)
+            try:
+                from nfogen import db
+            except ImportError:
+                return
+            db.reset_for_tests()
 
-        def vider_historique() -> None:
-            # Repart d'un historique vide a chaque repetition (JSON : fichier ;
-            # SQLite : fichier de base ou son equivalent selon l'implementation).
-            for nom in ("upload_history.json",):
-                p = tmp / nom
-                if p.exists():
-                    p.unlink()
+        def mesurer(nom: str, fn, preparer=None) -> None:
+            def prepare() -> None:
+                etat_vierge()
+                if preparer is not None:
+                    preparer()  # prechargement, hors chronometre
+
+            mesures.append((nom, _mediane_ms(fn, prepare=prepare)))
 
         def enregistrer_tout() -> None:
             for k in cles:
                 upload_history_store.record(k, kind="sent", release_name=f"Film.{k[1]}-TEAM")
 
-        mesures.append((f"upload_history.record x{args.history}",
-                        _mediane_ms(enregistrer_tout, prepare=vider_historique)))
-        # L'historique contient maintenant args.history cles (derniere repetition).
-        mesures.append((f"upload_history.is_processed x{args.history}",
-                        _mediane_ms(lambda: [upload_history_store.is_processed(k) for k in cles])))
+        mesurer(f"gapscan_results.save ({args.results})",
+                lambda: gapscan_results_store.save(results))
+        mesurer("gapscan_results.load", gapscan_results_store.load,
+                lambda: gapscan_results_store.save(results))
+        mesurer(f"library_inventory.save ({args.inventory})",
+                lambda: library_inventory_store.save(items, time.time()))
+        mesurer("library_inventory.load", library_inventory_store.load,
+                lambda: library_inventory_store.save(items, time.time()))
+        mesurer(f"upload_history.record x{args.history}", enregistrer_tout)
+        mesurer(f"upload_history.is_processed x{args.history}",
+                lambda: [upload_history_store.is_processed(k) for k in cles],
+                enregistrer_tout)
 
-        # GET /gapscan/library : inventaire deja precharge dans le store, donc
-        # aucun appel Radarr/Sonarr. Statut tracker lu en memoire (runner vide).
+        # GET /gapscan/library : inventaire precharge dans le store, donc aucun
+        # appel Radarr/Sonarr. Statut tracker lu en memoire (runner vide).
         try:
             from fastapi.testclient import TestClient
             from nfogen import api
 
             client = TestClient(api.app)
-            rep = client.get("/gapscan/library", params={"page_size": 50})
-            if rep.status_code != 200:
-                print(f"AVERTISSEMENT: GET /gapscan/library -> {rep.status_code} {rep.text[:200]}",
-                      file=sys.stderr)
-            else:
-                mesures.append(("GET /gapscan/library (page 50)",
-                                _mediane_ms(lambda: client.get("/gapscan/library", params={"page_size": 50}))))
+
+            def appel() -> None:
+                rep = client.get("/gapscan/library", params={"page_size": 50})
+                if rep.status_code != 200:
+                    raise RuntimeError(f"HTTP {rep.status_code} {rep.text[:200]}")
+
+            mesurer("GET /gapscan/library (page 50)", appel,
+                    lambda: library_inventory_store.save(items, time.time()))
         except Exception as exc:  # noqa: BLE001 -- mesure annexe, jamais bloquante
             print(f"AVERTISSEMENT: mesure de l'endpoint impossible : {exc!r}", file=sys.stderr)
+            mesures.append(("GET /gapscan/library (page 50)", float("nan")))
 
         print(f"Machine : {platform.platform()} | Python {platform.python_version()}")
         print(f"Medianes sur {REPETITIONS} repetitions (ms)")
         largeur = max(len(n) for n, _ in mesures)
         for nom, ms in mesures:
-            print(f"{nom.ljust(largeur)}  {ms:12.2f}")
+            valeur = "n/a" if ms != ms else f"{ms:.2f}"
+            print(f"{nom.ljust(largeur)}  {valeur:>12}")
     return 0
 
 
