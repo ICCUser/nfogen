@@ -137,26 +137,44 @@ def test_set_meta_with_conn_does_not_commit():
     assert db.get_meta("pending") is None
 
 
-def test_reset_closes_connections_of_other_threads():
+def test_reset_leaves_live_foreign_connections_open_then_prunes():
     box = []
     done = threading.Event()
+    reconnect = threading.Event()
+    reconnected = threading.Event()
     release = threading.Event()
 
     def worker():
         box.append(db.connect())
         done.set()
+        reconnect.wait(5)
+        box.append(db.connect())
+        reconnected.set()
         release.wait(5)
 
     t = threading.Thread(target=worker)
     t.start()
     assert done.wait(5)
+    old = box[0]
     try:
         db.reset_for_tests()
-        with pytest.raises(sqlite3.ProgrammingError):
-            box[0].execute("SELECT 1")
+        # thread vivant : sa connexion n'est PAS fermee et reste suivie
+        assert old.execute("SELECT 1").fetchone()[0] == 1
+        assert any(c is old for _, c in db._conns)
+        reconnect.set()
+        assert reconnected.wait(5)
+        new = box[1]
+        assert new is not old
+        assert new.execute("SELECT 1").fetchone()[0] == 1
     finally:
         release.set()
         t.join()
+    t2 = threading.Thread(target=db.connect)
+    t2.start()
+    t2.join()
+    with pytest.raises(sqlite3.ProgrammingError):
+        old.execute("SELECT 1")
+    assert all(c is not old for _, c in db._conns)
 
 
 def test_dead_thread_connection_is_closed_and_untracked():

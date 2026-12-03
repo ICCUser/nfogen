@@ -250,12 +250,12 @@ def test_start_closes_clients_after_completion():
     assert radarr.closed is True
 
 
-def test_persists_to_disk_before_the_state_becomes_visible_as_done(monkeypatch):
-    """Course reelle trouvee en CI (2026-08-27) : si l'ecriture disque du
+def test_persists_to_db_before_the_state_becomes_visible_as_done(monkeypatch):
+    """Course reelle trouvee en CI (2026-08-27) : si l'ecriture en base du
     persist se produit APRES le passage a l'etat 'done', un lecteur externe
     (ex. un redemarrage reel juste apres la fin d'un scan, ou -- comme en
-    CI -- un `importlib.reload` en test) peut observer 'done' sans que le
-    fichier existe encore : resultats perdus au redemarrage suivant malgre
+    CI -- un `importlib.reload` en test) peut observer 'done' sans que les
+    resultats soient encore en base : resultats perdus au redemarrage suivant malgre
     un scan reussi. save() doit toujours avoir termine AVANT que l'etat
     devienne visible comme 'done'."""
     importlib.reload(gapscan_runner)
@@ -328,7 +328,7 @@ def test_scan_error_is_reported_in_status_not_raised():
 
 
 # --------------------------------------------------------------------------- #
-# Persistance sur disque (survit a un redemarrage du processus) + mode
+# Persistance en base (survit a un redemarrage du processus) + mode
 # incremental -- "a chaque MAJ je vais
 # devoir refaire un scan ? ... je vais pas tout rescanner c'est pas fou".
 # --------------------------------------------------------------------------- #

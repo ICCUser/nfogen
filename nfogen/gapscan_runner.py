@@ -1,8 +1,7 @@
 """Execution en tache de fond d'un scan GapScan (`nfogen/gapscan.py`).
 
-Etat en memoire (pas de base de donnees, coherent avec le reste de
-nfogen -- cf. `_SESSIONS`/`_LOGIN_ATTEMPTS` dans `api.py`) : un seul scan a
-la fois, resultats du dernier scan termine conserves jusqu'au prochain.
+Etat de travail en memoire (comme `_SESSIONS`/`_LOGIN_ATTEMPTS` dans
+`api.py`), double d'une copie en base : un seul scan a la fois, resultats du dernier scan termine conserves jusqu'au prochain.
 
 Persiste dans la base SQLite de nfogen (`gapscan_results_store.py`) : sans
 ca, un redemarrage du processus (ex. `scripts/update.sh`) faisait tout
@@ -65,8 +64,8 @@ def _restore_persisted() -> None:
     """Recharge le dernier scan persiste (voir gapscan_results_store.py) au
     chargement du module -- sans ca, /gapscan/results renverrait une liste
     vide juste apres un redemarrage/une mise a jour, meme si un scan complet
-    a deja ete fait. No-op si la persistance n'est pas configuree ou si rien
-    n'a jamais ete sauvegarde."""
+    a deja ete fait. No-op si la base est inutilisable ou si rien n'a
+    jamais ete sauvegarde."""
     global _results
     loaded = gapscan_results_store.load()
     if loaded is None:

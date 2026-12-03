@@ -30,7 +30,9 @@ def _wait_for_background_scan(timeout: float = 10.0) -> None:
     if runner is None:
         return
     deadline = time.monotonic() + timeout
-    while runner.status()["state"] == "running" and time.monotonic() < deadline:
+    while runner.status()["state"] == "running":
+        if time.monotonic() >= deadline:
+            pytest.fail("un scan GapScan de fond ne s'est pas termine apres le test")
         time.sleep(0.01)
 
 

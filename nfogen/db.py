@@ -108,8 +108,9 @@ def _open() -> sqlite3.Connection:
         os.chmod(path, 0o600)
     except OSError:
         pass
-    # check_same_thread=False uniquement pour que reset_for_tests() puisse
-    # fermer les connexions des autres threads ; chaque thread garde la sienne.
+    # check_same_thread=False uniquement pour que _prune_dead_threads() puisse
+    # fermer la connexion d'un thread termine depuis un autre thread ; chaque
+    # thread vivant n'utilise que la sienne.
     conn = sqlite3.connect(str(path), check_same_thread=False)
     try:
         conn.row_factory = sqlite3.Row
@@ -236,14 +237,22 @@ def set_meta(key: str, value: str, conn: Optional[sqlite3.Connection] = None) ->
 
 
 def reset_for_tests() -> None:
-    """Ferme toutes les connexions connues et oublie l'etat migre/disponible."""
+    """Oublie l'etat migre/disponible. Ferme seulement les connexions du
+    thread appelant et des threads termines : une connexion d'un thread
+    encore vivant peut etre en pleine instruction (la fermer ailleurs est un
+    use-after-close SQLite). Elle reste suivie dans _conns ; ce thread, voyant
+    la generation changer, rouvrira une connexion neuve au prochain connect(),
+    et _prune_dead_threads() fermera l'ancienne une fois le thread termine."""
     global _generation
     with _lock:
         _generation += 1
-        for _thread, conn in _conns:
-            try:
-                conn.close()
-            except sqlite3.Error:
-                pass
-        _conns.clear()
+        me = threading.current_thread()
+        for entry in list(_conns):
+            thread, conn = entry
+            if thread is me or not thread.is_alive():
+                _conns.remove(entry)
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
         _local.conn = None

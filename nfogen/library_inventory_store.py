@@ -67,7 +67,7 @@ def save(items: list[LibraryItem], synced_at: float) -> None:
             if conn.in_transaction:
                 conn.rollback()
             raise
-    except (sqlite3.Error, db.DatabaseUnavailable) as exc:
+    except (sqlite3.Error, db.DatabaseUnavailable, TypeError, ValueError) as exc:
         logger.warning("Sauvegarde de l'inventaire impossible (%s)", type(exc).__name__)
 
 
