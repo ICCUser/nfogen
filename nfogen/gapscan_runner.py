@@ -4,10 +4,10 @@ Etat en memoire (pas de base de donnees, coherent avec le reste de
 nfogen -- cf. `_SESSIONS`/`_LOGIN_ATTEMPTS` dans `api.py`) : un seul scan a
 la fois, resultats du dernier scan termine conserves jusqu'au prochain.
 
-Persiste sur disque de facon optionnelle (`gapscan_results_store.py`,
-NFOGEN_GAPSCAN_RESULTS_FILE) : sans ca, un redemarrage du processus (ex.
-`scripts/update.sh`) faisait tout perdre, forcant a rescanner une
-bibliotheque entiere depuis zero -- note.
+Persiste dans la base SQLite de nfogen (`gapscan_results_store.py`) : sans
+ca, un redemarrage du processus (ex. `scripts/update.sh`) faisait tout
+perdre, forcant a rescanner une bibliotheque entiere depuis zero -- retour
+utilisateur, 2026-08-26.
 Recharge au chargement du module (equivalent d'un demarrage de processus).
 
 Les clients (C411/Radarr/Sonarr) sont fournis DEJA CONSTRUITS par

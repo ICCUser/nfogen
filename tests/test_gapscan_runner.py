@@ -250,7 +250,7 @@ def test_start_closes_clients_after_completion():
     assert radarr.closed is True
 
 
-def test_persists_to_disk_before_the_state_becomes_visible_as_done(tmp_path, monkeypatch):
+def test_persists_to_disk_before_the_state_becomes_visible_as_done(monkeypatch):
     """Course reelle trouvee en CI (2026-08-27) : si l'ecriture disque du
     persist se produit APRES le passage a l'etat 'done', un lecteur externe
     (ex. un redemarrage reel juste apres la fin d'un scan, ou -- comme en
@@ -258,7 +258,6 @@ def test_persists_to_disk_before_the_state_becomes_visible_as_done(tmp_path, mon
     fichier existe encore : resultats perdus au redemarrage suivant malgre
     un scan reussi. save() doit toujours avoir termine AVANT que l'etat
     devienne visible comme 'done'."""
-    monkeypatch.setenv("NFOGEN_GAPSCAN_RESULTS_FILE", str(tmp_path / "results.json"))
     importlib.reload(gapscan_runner)
 
     order: list[str] = []
@@ -333,9 +332,17 @@ def test_scan_error_is_reported_in_status_not_raised():
 # incremental -- "a chaque MAJ je vais
 # devoir refaire un scan ? ... je vais pas tout rescanner c'est pas fou".
 # --------------------------------------------------------------------------- #
-def test_results_are_lost_on_reload_when_persistence_not_configured():
-    """Comportement historique inchange par defaut : pas de fichier
-    configure, rien ne survit a un 'redemarrage' (reload)."""
+def test_results_are_lost_on_reload_when_db_unusable(tmp_path, monkeypatch):
+    """Base inutilisable : retombe sur le comportement historique (tout en
+    memoire), rien ne survit a un 'redemarrage' (reload)."""
+    from nfogen import db
+
+    blocker = tmp_path / "regular-file"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setenv("NFOGEN_DATA_DIR", str(blocker))
+    db.reset_for_tests()
+    importlib.reload(gapscan_runner)
+
     c411 = FakeC411(movie_results=[])
     radarr = FakeRadarr(movies=[_movie()])
     gapscan_runner.start(c411, radarr=radarr)
@@ -348,10 +355,23 @@ def test_results_are_lost_on_reload_when_persistence_not_configured():
     assert gapscan_runner.status()["state"] == "idle"
 
 
-def test_results_persist_across_a_process_restart_when_configured(tmp_path, monkeypatch):
-    monkeypatch.setenv("NFOGEN_GAPSCAN_RESULTS_FILE", str(tmp_path / "results.json"))
-    importlib.reload(gapscan_runner)  # applique le nouvel env var (charge au module-level)
+def test_runner_restores_after_restart():
+    from nfogen import db, gapscan_results_store
 
+    r = GapResult(
+        media_type="movie", title="Matrix", year=1999, season_number=None,
+        imdb_id="tt0133093", tmdb_id="603", tvdb_id=None,
+        status=GapStatus.ABSENT, local_quality=ReleaseQuality(raw="x"),
+    )
+    gapscan_results_store.save([r])
+    db.reset_for_tests()
+    gapscan_runner._restore_persisted()
+
+    assert gapscan_runner.results() == [r]
+    assert gapscan_runner.status()["state"] == "done"
+
+
+def test_results_persist_across_a_process_restart():
     c411 = FakeC411(movie_results=[])
     radarr = FakeRadarr(movies=[_movie()])
     gapscan_runner.start(c411, radarr=radarr)

@@ -4,7 +4,9 @@ Le bloc module s'execute avant tout import de `nfogen` (pytest charge
 conftest.py avant les modules de test).
 """
 import os
+import sys
 import tempfile
+import time
 
 os.environ["NFOGEN_DATA_DIR"] = tempfile.mkdtemp(prefix="nfogen-test-")
 for _var in (
@@ -20,9 +22,22 @@ import pytest  # noqa: E402
 from nfogen import db  # noqa: E402
 
 
+def _wait_for_background_scan(timeout: float = 10.0) -> None:
+    """Un scan GapScan de fond (thread daemon) sauvegarde ses resultats en
+    base : fermer sa connexion depuis un autre thread pendant ce temps fait
+    planter SQLite. On attend donc la fin du scan avant de reinitialiser."""
+    runner = sys.modules.get("nfogen.gapscan_runner")
+    if runner is None:
+        return
+    deadline = time.monotonic() + timeout
+    while runner.status()["state"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
 @pytest.fixture(autouse=True)
 def _isolated_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("NFOGEN_DATA_DIR", str(tmp_path / "data"))
     db.reset_for_tests()
     yield
+    _wait_for_background_scan()
     db.reset_for_tests()
