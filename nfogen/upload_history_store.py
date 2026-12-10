@@ -56,7 +56,13 @@ def key_str(key: tuple) -> str:
 
 
 def _processed_at(entry: dict[str, Any]) -> Optional[float]:
-    timestamps = [v["at"] for v in entry.values() if isinstance(v, dict) and "at" in v]
+    # Valeurs non numeriques ignorees (ancien fichier JSON edite a la main) :
+    # max() sur des types melanges leverait TypeError.
+    timestamps = [
+        v["at"] for v in entry.values()
+        if isinstance(v, dict) and isinstance(v.get("at"), (int, float))
+        and not isinstance(v.get("at"), bool)
+    ]
     return max(timestamps) if timestamps else None
 
 
