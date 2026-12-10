@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -108,8 +109,42 @@ _tasks: dict[str, _Task] = {}
 _queues: dict[str, deque] = {}
 _busy: dict[str, str] = {}  # file -> id de la tache running qui tient le creneau
 _generation = 0
-_warned = False
+_warned: set[str] = set()  # categories d'avertissement deja journalisees
 _last_purge = 0.0
+
+# Categories d'avertissement unique, chacune avec son message exact.
+_WARN_STORAGE = "storage"
+_WARN_RESULT = "result"
+_WARN_INTERNAL = "internal"
+_WARN_SUFFIX = {
+    _WARN_STORAGE: "registre des taches en memoire seule.",
+    _WARN_RESULT: "resultat non enregistre en base.",
+    _WARN_INTERNAL: "erreur ignoree, la tache continue.",
+}
+
+# Masquage des secrets dans les messages d'erreur stockes ou renvoyes.
+_SECRET_PARAM_RE = re.compile(
+    r"(?<![\w-])(apikey|api_key|passkey|token|key|password)=[^&;#\s\"'<>]+",
+    re.IGNORECASE,
+)
+_SECRET_PATH_RE = re.compile(r"(/(?:announce|rss)/)[^/?#\s\"'<>]+", re.IGNORECASE)
+_USERINFO_RE = re.compile(r"(https?://)[^/?#@\s\"'<>]+@", re.IGNORECASE)
+
+
+def _redact(text: str) -> str:
+    """Masque cles d'API, passkeys, jetons et identifiants d'URL."""
+    text = _SECRET_PARAM_RE.sub(r"\1=***", text)
+    text = _SECRET_PATH_RE.sub(r"\1***", text)
+    return _USERINFO_RE.sub(r"\1***@", text)
+
+
+def _redact_optional(text: Optional[str]) -> Optional[str]:
+    if text is None:
+        return None
+    try:
+        return _redact(str(text))
+    except Exception:
+        return "Erreur (message masque)."
 
 
 def _copy_result(result: Any) -> Any:
@@ -118,15 +153,16 @@ def _copy_result(result: Any) -> Any:
     return result
 
 
-def _warn_once(message: str, exc: BaseException) -> None:
-    global _warned
+def _warn_once(category: str, message: str, exc: BaseException) -> None:
+    """Un seul warning par categorie (les suivants en debug) : un probleme
+    d'une categorie ne masque jamais celui d'une autre."""
     with _lock:
-        if _warned:
-            logger.debug("%s (%s)", message, type(exc).__name__)
-            return
-        _warned = True
-    logger.warning("%s (%s) : registre des taches en memoire seule.", message,
-                   type(exc).__name__)
+        first = category not in _warned
+        _warned.add(category)
+    if not first:
+        logger.debug("%s (%s)", message, type(exc).__name__)
+        return
+    logger.warning("%s (%s) : %s", message, type(exc).__name__, _WARN_SUFFIX[category])
 
 
 def _conn() -> Optional[sqlite3.Connection]:
@@ -135,7 +171,7 @@ def _conn() -> Optional[sqlite3.Connection]:
     try:
         return db.connect()
     except Exception as exc:
-        _warn_once("Base SQLite indisponible pour le registre des taches", exc)
+        _warn_once(_WARN_STORAGE, "Base SQLite indisponible pour le registre des taches", exc)
         return None
 
 
@@ -159,7 +195,7 @@ def _encode_result(result: Any) -> Optional[str]:
     try:
         return json.dumps(result, ensure_ascii=False)
     except (TypeError, ValueError) as exc:
-        _warn_once("Resultat de tache non serialisable", exc)
+        _warn_once(_WARN_RESULT, "Resultat de tache non serialisable", exc)
         return None
 
 
@@ -175,6 +211,7 @@ def _decode_result(text: Optional[str]) -> Any:
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     data = {name: row[name] for name in _FIELDS}
     data["result"] = _decode_result(data["result"])
+    data["error"] = _redact_optional(data["error"])
     return data
 
 
@@ -215,7 +252,7 @@ def _persist(task: _Task) -> None:
                 _write_row(conn, snap)
                 ok = True
             except Exception as exc:
-                _warn_once("Ecriture du registre des taches en echec", exc)
+                _warn_once(_WARN_STORAGE, "Ecriture du registre des taches en echec", exc)
         with _lock:
             task.persisted = ok
 
@@ -242,7 +279,7 @@ class TaskHandle:
             if due:
                 _persist(task)
         except Exception as exc:
-            _warn_once("Progression de tache non enregistree", exc)
+            _warn_once(_WARN_INTERNAL, "Progression de tache non enregistree", exc)
 
     def done(self, result: Optional[dict] = None) -> None:
         _finish(self._task, DONE, result=result)
@@ -273,7 +310,7 @@ def _finish(task: _Task, state: str, *, result: Any = None, error: Optional[str]
                 return False
             task.state = state
             task.result = _copy_result(result)
-            task.error = error
+            task.error = _redact_optional(error)
             task.finished_at = time.time()
             task.target = None
         _persist(task)
@@ -283,7 +320,7 @@ def _finish(task: _Task, state: str, *, result: Any = None, error: Optional[str]
         _maybe_purge()
         return True
     except Exception as exc:
-        _warn_once("Fin de tache non enregistree", exc)
+        _warn_once(_WARN_INTERNAL, "Fin de tache non enregistree", exc)
         return False
 
 
@@ -414,7 +451,7 @@ def get(task_id: str) -> Optional[dict[str, Any]]:
             f"SELECT {', '.join(_FIELDS)} FROM tasks WHERE id = ?", (task_id,)
         ).fetchone()
     except sqlite3.Error as exc:
-        _warn_once("Lecture du registre des taches en echec", exc)
+        _warn_once(_WARN_STORAGE, "Lecture du registre des taches en echec", exc)
         return None
     return _row_to_dict(row) if row is not None else None
 
@@ -446,7 +483,7 @@ def list_tasks(recent: int = _DEFAULT_RECENT) -> dict[str, list[dict[str, Any]]]
             for row in rows:
                 merged[row["id"]] = _row_to_dict(row)
         except sqlite3.Error as exc:
-            _warn_once("Lecture du registre des taches en echec", exc)
+            _warn_once(_WARN_STORAGE, "Lecture du registre des taches en echec", exc)
     with _lock:
         for task in _tasks.values():
             merged[task.id] = task.snapshot()  # la memoire fait foi
@@ -498,7 +535,7 @@ def recover() -> int:
                     params += mine
                 count = conn.execute(sql, params).rowcount
         except sqlite3.Error as exc:
-            _warn_once("Reprise du registre des taches en echec", exc)
+            _warn_once(_WARN_STORAGE, "Reprise du registre des taches en echec", exc)
             count = 0
     purge()
     return count
@@ -545,7 +582,7 @@ def purge() -> None:
                 (_MAX_TERMINAL,),
             )
     except sqlite3.Error as exc:
-        _warn_once("Purge du registre des taches en echec", exc)
+        _warn_once(_WARN_STORAGE, "Purge du registre des taches en echec", exc)
 
 
 def _purge_memory(cutoff: float) -> None:
@@ -571,11 +608,11 @@ def reset_for_tests() -> None:
     """Oublie l'etat memoire (files, poignees, limitation) SANS toucher a la
     base. Les threads encore vivants ne sont ni joints ni tues ; leurs
     ecritures ulterieures sont ignorees (generation perimee)."""
-    global _generation, _warned, _last_purge
+    global _generation, _last_purge
     with _lock:
         _generation += 1
         _tasks.clear()
         _queues.clear()
         _busy.clear()
-        _warned = False
+        _warned.clear()
         _last_purge = 0.0

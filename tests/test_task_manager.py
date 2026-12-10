@@ -367,3 +367,81 @@ def test_handle_never_raises_when_db_breaks(monkeypatch):
         handle.progress("x", 1.0)
         handle.done({"ok": True})
     assert task_manager.get(handle.id)["state"] == "done"
+
+
+_SECRET_MESSAGE = (
+    "echec https://h/api?apikey=SECRET1&t=movie puis https://t/announce/SECRET2 "
+    "et https://u:SECRET3@h/ fin"
+)
+
+
+def _assert_redacted(text):
+    for secret in ("SECRET1", "SECRET2", "SECRET3"):
+        assert secret not in text
+    assert "apikey=***&t=movie" in text
+    assert "https://t/announce/***" in text
+    assert "https://***@h/" in text
+    assert text.startswith("echec ") and text.endswith(" fin")
+
+
+def _assert_task_redacted(task_id):
+    _assert_redacted(task_manager.get(task_id)["error"])
+    _assert_redacted(_wait_db_state(task_id, "error")["error"])
+    recent = task_manager.list_tasks()["recent"]
+    _assert_redacted(next(t for t in recent if t["id"] == task_id)["error"])
+
+
+def test_error_text_is_redacted():
+    def target(handle):
+        raise RuntimeError(_SECRET_MESSAGE)
+
+    task_id = task_manager.submit("commit", "R", target)
+    _wait_state(task_id, "error")
+    _assert_task_redacted(task_id)
+
+
+def test_fail_and_finish_error_text_is_redacted():
+    a = task_manager.submit("commit", "R", lambda h: h.fail(_SECRET_MESSAGE))
+    b = task_manager.submit(
+        "commit", "R", lambda h: h.finish("error", error=_SECRET_MESSAGE)
+    )
+    for task_id in (a, b):
+        _wait_state(task_id, "error")
+        _assert_task_redacted(task_id)
+    with pytest.raises(RuntimeError):
+        with task_manager.track("gapscan", "Scan") as h:
+            raise RuntimeError(_SECRET_MESSAGE)
+    _assert_task_redacted(h.id)
+
+
+def test_redact_params_and_paths():
+    redact = task_manager._redact
+    assert redact("x?api_key=a&token=b;password=c&Key=d&PassKey=e&q=1") == (
+        "x?api_key=***&token=***;password=***&Key=***&PassKey=***&q=1"
+    )
+    assert redact("http://h/rss/abc/feed") == "http://h/rss/***/feed"
+    assert redact("monkey=banane") == "monkey=banane"
+    assert redact("rien a cacher") == "rien a cacher"
+
+
+def test_serialization_warning_does_not_hide_db_outage(tmp_path, monkeypatch, caplog):
+    with caplog.at_level(logging.WARNING, logger="nfogen.task_manager"):
+        a = task_manager.submit("commit", "A", lambda h: h.done({"obj": object()}))
+        _wait_state(a, "done")
+        b = task_manager.submit("commit", "B", lambda h: h.done({"obj": object()}))
+        _wait_state(b, "done")
+        f = tmp_path / "not-a-dir"
+        f.write_text("x")
+        monkeypatch.setenv("NFOGEN_DATA_DIR", str(f))
+        db.reset_for_tests()
+        c = task_manager.submit("commit", "C", lambda h: None)
+        d = task_manager.submit("commit", "D", lambda h: None)
+        _wait_state(c, "done")
+        _wait_state(d, "done")
+    warnings = [
+        r.getMessage() for r in caplog.records
+        if r.name == "nfogen.task_manager" and r.levelno >= logging.WARNING
+    ]
+    assert len(warnings) == 2
+    assert sum("serialisable" in m for m in warnings) == 1
+    assert sum("memoire seule" in m for m in warnings) == 1
