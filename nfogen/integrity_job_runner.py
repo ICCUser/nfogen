@@ -32,6 +32,9 @@ _TERMINAL_STATES = (IntegrityJobState.DONE, IntegrityJobState.ERROR, IntegrityJo
 
 @dataclass
 class IntegrityJobProgress:
+    """`started_at` = date de creation par le runner (le registre garde le
+    vrai demarrage)."""
+
     job_id: str
     state: IntegrityJobState
     percent: float = 0.0
@@ -77,7 +80,7 @@ def start(staged_path: str) -> str:
         raise
     # Voir commit_job_runner.start() : etat metier visible des le retour.
     snapshot = task_manager.get(job_id)
-    if snapshot is not None and snapshot["state"] != task_manager.QUEUED:
+    if snapshot is not None and snapshot["state"] == task_manager.RUNNING:
         _mark_started(job_id)
     return job_id
 
@@ -138,7 +141,33 @@ def _serialize(job: IntegrityJobProgress) -> dict[str, Any]:
     }
 
 
+def _sync_with_registry(job_id: str) -> None:
+    """Reflete une fin decidee par le registre sans que la cible ait tourne
+    (annulation directe d'une tache `queued`, demarrage en echec) : sinon
+    l'etat du runner resterait fige. Sans effet si l'etat est deja terminal."""
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is None or job.state in _TERMINAL_STATES:
+            return
+    snapshot = task_manager.get(job_id)
+    if snapshot is None or snapshot["state"] not in (
+        task_manager.CANCELLED, task_manager.ERROR,
+        task_manager.INTERRUPTED, task_manager.MISMATCH,
+    ):
+        return
+    with _lock:
+        if job.state in _TERMINAL_STATES:
+            return
+        if snapshot["state"] == task_manager.CANCELLED:
+            job.state = IntegrityJobState.CANCELLED
+        else:
+            job.state = IntegrityJobState.ERROR
+            job.error = snapshot["error"]
+        job.finished_at = snapshot["finished_at"] or time.time()
+
+
 def status(job_id: str) -> Optional[dict[str, Any]]:
+    _sync_with_registry(job_id)
     with _lock:
         job = _jobs.get(job_id)
         return _serialize(job) if job is not None else None
@@ -148,6 +177,7 @@ def cancel(job_id: str) -> bool:
     """`True` si l'annulation a ete declenchee (une tache encore `queued`
     passe immediatement a `cancelled`). `False` si `job_id` inconnu OU deja
     dans un etat terminal."""
+    _sync_with_registry(job_id)
     with _lock:
         job = _jobs.get(job_id)
         if job is None or job.state in _TERMINAL_STATES:

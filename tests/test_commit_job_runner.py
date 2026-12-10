@@ -416,3 +416,33 @@ def test_registry_cancel_event_is_the_one_given_to_commit_upload(monkeypatch):
     while task_manager.get(job_id)["state"] != "cancelled":
         assert time.monotonic() < deadline
         time.sleep(0.01)
+
+
+def test_queued_commit_cancelled_through_registry_is_mirrored(monkeypatch):
+    from nfogen import task_manager
+
+    _stub_resolve_staging_config(monkeypatch)
+    first_started = threading.Event()
+    gate = threading.Event()
+
+    def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):
+        first_started.set()
+        gate.wait(timeout=5)
+        return CommitResult(release_name=release_name, staged_path="p", torrent_path="t", nfo_path="n")
+
+    monkeypatch.setattr("nfogen.commit_job_runner.upload_prep.commit_upload", fake_commit_upload)
+
+    id1 = commit_job_runner.start("A", FILES)
+    assert first_started.wait(timeout=5)
+    id2 = commit_job_runner.start("B", FILES)
+    assert commit_job_runner.status(id2)["state"] == "queued"
+
+    assert task_manager.cancel(id2) is True  # directement, sans passer par le runner
+    status2 = commit_job_runner.status(id2)
+    assert status2["state"] == "cancelled"
+    assert status2["finished_at"] is not None
+    assert commit_job_runner.cancel(id2) is False
+    assert {j["job_id"]: j["state"] for j in commit_job_runner.list_jobs()}[id2] == "cancelled"
+
+    gate.set()
+    _wait_until_terminal(id1)

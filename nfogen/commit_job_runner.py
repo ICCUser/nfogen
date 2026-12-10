@@ -34,6 +34,9 @@ _TERMINAL_STATES = (JobState.DONE, JobState.ERROR, JobState.CANCELLED)
 
 @dataclass
 class JobProgress:
+    """`started_at` = date de creation par le runner (le registre garde le
+    vrai demarrage)."""
+
     job_id: str
     release_name: str
     state: JobState
@@ -93,7 +96,7 @@ def start(
     # file est libre : l'etat metier correspondant est visible tout de suite,
     # sans attendre que le thread ait demarre.
     snapshot = task_manager.get(job_id)
-    if snapshot is not None and snapshot["state"] != task_manager.QUEUED:
+    if snapshot is not None and snapshot["state"] == task_manager.RUNNING:
         _mark_started(job_id)
     return job_id
 
@@ -179,13 +182,43 @@ def _serialize(job: JobProgress) -> dict[str, Any]:
     }
 
 
+def _sync_with_registry(job_id: str) -> None:
+    """Reflete une fin decidee par le registre sans que la cible ait tourne
+    (annulation directe d'une tache `queued`, demarrage en echec) : sinon
+    l'etat du runner resterait fige. Sans effet si l'etat est deja terminal."""
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is None or job.state in _TERMINAL_STATES:
+            return
+    snapshot = task_manager.get(job_id)
+    if snapshot is None or snapshot["state"] not in (
+        task_manager.CANCELLED, task_manager.ERROR,
+        task_manager.INTERRUPTED, task_manager.MISMATCH,
+    ):
+        return
+    with _lock:
+        if job.state in _TERMINAL_STATES:
+            return
+        if snapshot["state"] == task_manager.CANCELLED:
+            job.state = JobState.CANCELLED
+        else:
+            job.state = JobState.ERROR
+            job.error = snapshot["error"]
+        job.finished_at = snapshot["finished_at"] or time.time()
+
+
 def status(job_id: str) -> Optional[dict[str, Any]]:
+    _sync_with_registry(job_id)
     with _lock:
         job = _jobs.get(job_id)
         return _serialize(job) if job is not None else None
 
 
 def list_jobs() -> list[dict[str, Any]]:
+    with _lock:
+        ids = list(_jobs)
+    for job_id in ids:
+        _sync_with_registry(job_id)
     with _lock:
         return [_serialize(job) for job in _jobs.values()]
 
@@ -196,6 +229,7 @@ def cancel(job_id: str) -> bool:
     immediatement a `cancelled` et ne demarre jamais). `False` si `job_id`
     inconnu OU deja dans un etat terminal -- annuler une tache deja finie
     n'a pas de sens."""
+    _sync_with_registry(job_id)
     with _lock:
         job = _jobs.get(job_id)
         if job is None or job.state in _TERMINAL_STATES:

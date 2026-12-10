@@ -222,6 +222,7 @@ def test_cancel_queued_integrity_job_never_runs(monkeypatch):
     id1 = integrity_job_runner.start("/staged/a.mkv")
     assert first_started.wait(timeout=5)
     id2 = integrity_job_runner.start("/staged/b.mkv")
+    assert integrity_job_runner.status(id2)["state"] == "queued"
 
     assert integrity_job_runner.cancel(id2) is True
     status2 = integrity_job_runner.status(id2)
@@ -255,3 +256,32 @@ def test_integrity_task_visible_in_registry_with_summary(monkeypatch):
     assert task["kind"] == "integrity"
     assert task["title"] == "movie.mkv"
     assert task["result"] == {"passed": False, "errors_count": 2, "warnings_count": 1}
+
+
+def test_queued_integrity_cancelled_through_registry_is_mirrored(monkeypatch):
+    from nfogen import task_manager
+
+    monkeypatch.setattr("nfogen.integrity_job_runner.video_integrity.has_ffmpeg", lambda: True)
+    first_started = threading.Event()
+    gate = threading.Event()
+
+    def fake_verify(staged_path, *, on_progress=None, cancel_event=None):
+        first_started.set()
+        gate.wait(timeout=5)
+        return _Report(passed=True, errors=[], warnings=[])
+
+    monkeypatch.setattr("nfogen.integrity_job_runner.video_integrity.verify_staged_media", fake_verify)
+
+    id1 = integrity_job_runner.start("/staged/a.mkv")
+    assert first_started.wait(timeout=5)
+    id2 = integrity_job_runner.start("/staged/b.mkv")
+    assert integrity_job_runner.status(id2)["state"] == "queued"
+
+    assert task_manager.cancel(id2) is True
+    status2 = integrity_job_runner.status(id2)
+    assert status2["state"] == "cancelled"
+    assert status2["finished_at"] is not None
+    assert integrity_job_runner.cancel(id2) is False
+
+    gate.set()
+    _wait_until_terminal(id1)
