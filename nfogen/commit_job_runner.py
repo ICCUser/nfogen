@@ -2,9 +2,9 @@
 4c) : un job_id par appel a start() (= id de la tache du registre
 task_manager, file "commit" : une mise en scene a la fois, les suivantes
 restent `queued` jusqu'a leur tour). Etat du runner en memoire uniquement
-(pas de persistance disque : une tache interrompue
-par un redemarrage du serveur est simplement perdue, comme un scan GapScan
-en cours -- voir la spec, "Non-objectifs").
+(pas de persistance disque du runner : une tache en cours lors d'un
+redemarrage du serveur n'est pas reprise, mais le registre task_manager la
+conserve en base avec le statut `interrupted`).
 """
 from __future__ import annotations
 

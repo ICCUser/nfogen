@@ -9,6 +9,39 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+## [2.3.0] - 2026-12-10
+
+### Ajouté
+
+- **Page « Tâches »** (`/taches`, entrée de la barre latérale avec un
+  compteur) : mise en scène, vérification d'intégrité, scan GapScan et
+  synchronisation de la Bibliothèque y sont listés avec leur état
+  (en attente, en cours, terminée, en erreur, annulée, interrompue). Les
+  mises en scène et vérifications d'intégrité peuvent être annulées depuis
+  la page ; GapScan et la synchro Bibliothèque sont visibles mais pas
+  annulables d'ici. API : `GET /tasks` et `POST /tasks/{id}/cancel`
+  (protégées par le token comme `/gapscan/*`).
+- **Historique persistant** : les tâches sont enregistrées dans la base
+  SQLite (table `tasks`, migration automatique au démarrage). Une tâche en
+  cours ou en attente au moment d'un redémarrage apparaît « interrompue »
+  (elle n'est pas reprise). Purge de l'historique : 30 jours, 500 lignes
+  au plus. Les textes d'erreur conservés sont débarrassés des clés API et
+  passkeys.
+- **File d'attente** : une seule mise en scène et une seule vérification
+  d'intégrité à la fois (chacune sa file) ; les suivantes restent « en
+  attente » jusqu'à leur tour.
+
+### Modifié
+
+- **Cadence C411 partagée et adaptative** : un seul régulateur de requêtes
+  par profil de tracker, commun au scan, à l'envoi et aux brouillons. Il
+  garde l'intervalle de base d'avant (au moins 4 s pour c411 par défaut,
+  même surcharge par variable d'environnement), ralentit sur un 429 ou une
+  erreur 5xx puis récupère progressivement. Une requête interactive
+  (envoi, brouillon) qui n'obtient pas de créneau en 30 s reçoit un HTTP
+  503 « tracker occupé ».
+- Aucune nouvelle variable d'environnement ni nouvelle dépendance.
+
 ## [2.2.0] - 2026-12-10
 
 ### Modifié

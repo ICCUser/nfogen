@@ -650,9 +650,13 @@ et testable sans dépendre du timing, la spec elle-même flaguait cette
 valeur comme "à ajuster".
 
 **Non-objectif assumé, à savoir avant d'utiliser cette fonctionnalité** :
-une tâche interrompue par un **redémarrage du serveur** (ex.
-`scripts/update.sh`) est simplement perdue — comme un scan GapScan en
-cours, pas de reprise automatique. Il faut relancer "Confirmer".
+une tâche en cours lors d'un **redémarrage du serveur** (ex.
+`scripts/update.sh`) n'est pas reprise automatiquement. Depuis 2.3.0 elle
+reste toutefois visible, avec le statut « interrompue », dans la page
+**Tâches** (`/taches`, historique dans la table `tasks` de `nfogen.db`).
+Il faut relancer "Confirmer". Les mises en scène passent par une file
+(une à la fois, les suivantes « en attente »), et les requêtes C411 par un
+régulateur de cadence partagé (voir README, section GapScan).
 
 ## Sous-projet 5 : Upload vers C411 (conception 2026-08-28 → 2026-09-04, livré 2026-09-04)
 

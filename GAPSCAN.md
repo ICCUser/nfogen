@@ -191,6 +191,13 @@ C411 : `NFOGEN_C411_MIN_INTERVAL_SECONDS` (0.5s par défaut, ajustable) —
 valeur prudente faute de limites documentées publiquement. Persistance sur
 disque et mode incrémental : voir "Persistance des résultats" plus bas.
 
+**Mise à jour 2.3.0** : cette cadence est désormais portée par un
+régulateur partagé par profil de tracker (scan, envoi, brouillons), qui
+ralentit sur 429/5xx et récupère progressivement ; l'intervalle de base et
+la variable `NFOGEN_C411_MIN_INTERVAL_SECONDS` restent inchangés. Les
+scans apparaissent dans la page **Tâches** (`/taches`) sans y être
+annulables.
+
 ## Frontend prévu
 
 Nouvelle page (ex. "Scan C411") dans `frontend/` :

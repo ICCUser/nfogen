@@ -2,8 +2,9 @@
 (AUTOMATION.md, sous-projet 7 -- verification approfondie) : meme patron
 que commit_job_runner.py (job_id par appel a start() = id de la tache du
 registre task_manager, file "integrity" : une verification a la fois, les
-suivantes restent `queued` ; etat en memoire uniquement -- une tache interrompue par
-un redemarrage du serveur est simplement perdue).
+suivantes restent `queued` ; etat du runner en memoire uniquement -- une tache
+en cours lors d'un redemarrage n'est pas reprise, mais le registre la
+conserve en base avec le statut `interrupted`).
 """
 from __future__ import annotations
 

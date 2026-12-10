@@ -22,7 +22,11 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from . import (
-    gapscan_config_store, gapscan_library, gapscan_runner, library_inventory_store, task_manager,
+    gapscan_config_store,
+    gapscan_library,
+    gapscan_runner,
+    library_inventory_store,
+    task_manager,
 )
 from .gapscan_library import LibraryItem
 from .radarr_client import RadarrClient, RadarrError

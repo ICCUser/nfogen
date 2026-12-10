@@ -3216,7 +3216,8 @@ def test_gapscan_and_seed_match_share_profile_pacer(reload_api, monkeypatch):
     )
     captured = {}
     monkeypatch.setattr(
-        mod.seed_match_job_runner, "start", lambda tracker_client, *a, **k: captured.update(c=tracker_client) or "j",
+        mod.seed_match_job_runner, "start",
+        lambda tracker_client, *a, **k: captured.update(c=tracker_client) or "j",
     )
     resp = TestClient(mod.app).post(
         "/gapscan/seed-match/start",

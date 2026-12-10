@@ -292,7 +292,7 @@ echo "    Logs    : journalctl -u ${SERVICE_NAME} -f"
 echo "    URL     : ${URL}"
 echo "    Config  : ${ENV_FILE} (token API...)"
 echo "    Profils : ${PROFILES_DIR} (persistant, jamais touche par une mise a jour)"
-echo "    Staging : ${STAGING_DIR} (pre-rempli si aucun deja choisi via l'interface)"
+echo "    Staging : ${STAGING_DIR} (dossier par defaut, modifiable dans les Reglages ; le choix est stocke dans nfogen.db)"
 echo "    Pour appliquer un changement de ${ENV_FILE} : systemctl restart ${SERVICE_NAME}"
 echo "    Pour mettre a jour plus tard : sudo ./scripts/update.sh (depuis ${REPO_DIR})"
 if [[ -z "${NFOGEN_DOMAIN}" && -z "${NFOGEN_LOCAL_TLS}" ]]; then

@@ -17,6 +17,11 @@ C411. Historique détaillé des changements : `git log`.
 
 ## Idées / prochaines pistes
 
+- **Gestionnaire de tâches + cadence tracker partagée** : fait (2.3.0).
+  Page « Tâches » (`/taches`), historique en base, files mise en scène /
+  intégrité, régulateur de requêtes C411 adaptatif. Voir
+  `docs/superpowers/specs/2026-12-10-task-manager-design.md`.
+
 - **Droits d'accès multi-utilisateurs** : fait. Scope réduit à plusieurs
   admins du même tracker, un seul rôle, pas de base de données. Comptes
   nommés (`nfogen/accounts.py`), amorçage du premier compte sans auth

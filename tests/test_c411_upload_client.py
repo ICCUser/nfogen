@@ -280,7 +280,9 @@ def test_upload_client_acquires_interactive_with_timeout():
     pacer = _FakePacer()
     client = C411UploadClient(
         api_key="test-key", pacer=pacer,
-        http_client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"id": 1}))),
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"id": 1}))
+        ),
     )
     client.create_draft(**_DRAFT_KWARGS)
     assert pacer.calls[0] == ("acquire", {"interactive": True, "timeout": 30.0})
