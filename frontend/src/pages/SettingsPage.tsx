@@ -452,9 +452,8 @@ export default function SettingsPage() {
             <div className="space-y-3 border-t border-line p-4" onChange={() => setGlobalConfigSaved(false)}>
               <p className="text-xs text-ink-faint">
                 Commune à tous les profils — indépendante du profil de tracker actif. Enregistré
-                côté serveur ({" "}
-                <code className="rounded bg-surface-2 px-1 font-mono">NFOGEN_GAPSCAN_CONFIG_FILE</code>{" "}
-                requis). Un champ « clé »/« mot de passe » laissé vide ne modifie pas la valeur
+                côté serveur, dans la base de données de nfogen (aucune variable
+                d'environnement requise). Un champ « clé »/« mot de passe » laissé vide ne modifie pas la valeur
                 déjà enregistrée.
               </p>
 

@@ -693,9 +693,8 @@ export default function LibraryPage() {
           <div className="space-y-3 border-t border-line p-4" onChange={() => setProfileConfigSaved(false)}>
             <p className="text-xs text-ink-faint">
               Propre à ce profil de tracker — un autre profil peut avoir sa propre clé/URL (voir
-              le sélecteur de profil dans l'en-tête). Enregistré côté serveur ({" "}
-              <code className="rounded bg-surface-2 px-1 font-mono">NFOGEN_GAPSCAN_CONFIG_FILE</code>{" "}
-              requis). Un champ « clé » laissé vide ne modifie pas la clé déjà enregistrée.
+              le sélecteur de profil dans l'en-tête). Enregistré côté serveur, dans la base de
+              données de nfogen (aucune variable d'environnement requise). Un champ « clé » laissé vide ne modifie pas la clé déjà enregistrée.
             </p>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

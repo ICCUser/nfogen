@@ -2,8 +2,6 @@
 inventaire local, ZERO appel tracker."""
 from __future__ import annotations
 
-import pytest
-
 from nfogen import gapscan_library, upload_history_store
 from nfogen.gapscan import GapResult, GapStatus, movie_key, series_key
 from nfogen.gapscan_library import detect_season_packs, find_result_by_key

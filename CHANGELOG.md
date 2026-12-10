@@ -9,6 +9,52 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+## [2.2.0] - 2026-12-10
+
+### Modifié
+
+- **Stockage SQLite** : la configuration GapScan, les résultats du dernier
+  scan, l'inventaire de la Bibliothèque et l'historique d'upload vivent
+  désormais dans une seule base `nfogen.db`, dans `NFOGEN_DATA_DIR` (par
+  défaut `~/.local/share/nfogen`, ou `%LOCALAPPDATA%\nfogen` sous Windows ;
+  `/var/lib/nfogen` avec `install.sh`, `/data` dans l'image Docker). Le
+  dossier de mise en scène par défaut devient `<NFOGEN_DATA_DIR>/staging`.
+  Les profils (dossiers) et les comptes nommés (JSON) restent hors de la
+  base ; les sessions restent en mémoire. Aucune rupture d'API HTTP.
+- **Import unique** : au premier démarrage, les anciens fichiers désignés
+  par `NFOGEN_GAPSCAN_CONFIG_FILE`, `NFOGEN_GAPSCAN_RESULTS_FILE`,
+  `NFOGEN_LIBRARY_INVENTORY_FILE` et `NFOGEN_UPLOAD_HISTORY_FILE` sont
+  importés puis renommés `<nom>.imported` (jamais supprimés ; un fichier
+  corrompu est ignoré et conservé tel quel). Ces quatre variables sont
+  désormais « import uniquement ».
+- `install.sh` ajoute `NFOGEN_DATA_DIR` à `nfogen.env` (si absent) et
+  n'ajoute plus les variables `*_FILE` ni le pré-remplissage de
+  `staging_dir`. Sur une installation existante, les anciennes lignes
+  `*_FILE` du fichier d'environnement sont **laissées en place** : elles
+  servent à l'import unique et peuvent être retirées ensuite.
+- Image Docker : `NFOGEN_DATA_DIR=/data` et `VOLUME /data` (monter par
+  exemple `-v nfogen-data:/data`).
+- Frontend : les textes des Réglages et de la Bibliothèque ne présentent
+  plus `NFOGEN_GAPSCAN_CONFIG_FILE` comme requis.
+
+### Performances
+
+- Sur 5 000 résultats/éléments et 2 000 entrées d'historique : enregistrer
+  2 000 titres dans l'historique passe de 18,5 s à 145 ms, 2 000
+  vérifications « déjà traité » de 3,9 s à 12 ms. Les enregistrements
+  complets de 5 000 résultats ou éléments d'inventaire sont plus lents
+  (98 -> 203 ms, 67 -> 158 ms), `GET /gapscan/library` aussi (84 -> 98 ms).
+  Détail : `docs/superpowers/specs/2026-12-03-sqlite-storage-bench.md`.
+
+### Mise à jour et retour arrière
+
+- Sauvegarder `nfogen.db` avant chaque mise à jour.
+- Retour arrière vers 2.1.x : arrêter le service, réinstaller 2.1.x,
+  renommer chaque `<nom>.json.imported` en `<nom>.json` (les variables
+  `*_FILE` sont toujours dans l'environnement), puis redémarrer. Les
+  données enregistrées après la mise à jour vivent uniquement dans
+  `nfogen.db` et ne sont pas reportées dans les fichiers JSON.
+
 ## [2.1.0] - 2026-09-09
 
 ### Modifié

@@ -75,7 +75,10 @@ def test_write_overwrites_existing_field():
 
 def test_never_exposes_secrets_in_status():
     store.write(
-        profile="c411", tracker_api_key="TRK-KEY-9", sonarr_url="http://sonarr.local", sonarr_api_key="SNR-KEY-9"
+        profile="c411",
+        tracker_api_key="TRK-KEY-9",
+        sonarr_url="http://sonarr.local",
+        sonarr_api_key="SNR-KEY-9",
     )
     status = store.status("c411")
     assert "TRK-KEY-9" not in str(status)

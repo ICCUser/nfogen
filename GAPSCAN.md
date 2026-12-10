@@ -174,8 +174,10 @@ Sonarr/Radarr était trop de friction pour un usage réel. Contrairement à
 `NFOGEN_API_TOKEN` (qui protège nfogen lui-même, jamais de `PUT`), les
 clés Sonarr/Radarr/C411 sont des identifiants **sortants** vers des
 services tiers : rien ne justifiait de bloquer leur modification à chaud.
-`nfogen/gapscan_config_store.py` : fichier JSON optionnel
-(`NFOGEN_GAPSCAN_CONFIG_FILE`, jamais commit), relu à chaque appel (pas de
+`nfogen/gapscan_config_store.py` : stockée dans la base SQLite `nfogen.db`
+(`NFOGEN_DATA_DIR` ; depuis 2.2.0, l'ancien fichier JSON
+`NFOGEN_GAPSCAN_CONFIG_FILE` n'est plus qu'importé une fois au premier
+démarrage puis renommé `.imported`), relue à chaque appel (pas de
 cache, comme `accounts.py`), toujours prioritaire sur les variables
 d'environnement historiques quand les deux sont présentes — celles-ci
 restent utilisables seules (lecture seule, pas de `PUT`) pour un
@@ -283,8 +285,9 @@ ensemble :
    `_results` dans `gapscan_runner.py` étaient purement en mémoire.
    Corrigé : `nfogen/gapscan_results_store.py` (même principe que
    `gapscan_config_store.py`) écrit le dernier scan terminé sur disque —
-   fichier optionnel `NFOGEN_GAPSCAN_RESULTS_FILE` (ajouté par
-   `scripts/install.sh`, `chmod 600`), rechargé au chargement du module.
+   table de la base `nfogen.db` (depuis 2.2.0 ; l'ancien fichier
+   `NFOGEN_GAPSCAN_RESULTS_FILE` n'est plus qu'importé une fois), rechargée
+   au chargement du module.
    `GET /gapscan/results` répond donc correctement juste après un
    redémarrage, avant même qu'un nouveau scan ait tourné.
 2. **Un nouveau scan repartait toujours de zéro** — même si rien n'avait
@@ -306,8 +309,9 @@ C411", rapide par défaut dès qu'un scan précédent existe.
 `GET /gapscan/library` ne fait plus d'appel Radarr/Sonarr à chaque
 chargement de page — l'inventaire de base (titre/année/qualité/taille/
 added_at) est synchronisé en tâche de fond (`nfogen/library_sync_runner.py`)
-et persisté localement (`nfogen/library_inventory_store.py`, fichier
-optionnel `NFOGEN_LIBRARY_INVENTORY_FILE`, ajouté par `scripts/install.sh`).
+et persisté localement (`nfogen/library_inventory_store.py`, table de
+la base `nfogen.db` depuis 2.2.0 ; l'ancien fichier
+`NFOGEN_LIBRARY_INVENTORY_FILE` n'est plus qu'importé une fois).
 Trois déclencheurs pour cette synchro : au démarrage du service, à
 intervalle fixe (`NFOGEN_LIBRARY_SYNC_INTERVAL_SECONDS`, défaut 900s/15min),
 et via `POST /gapscan/library/refresh` (bouton "Rafraîchir" côté frontend).

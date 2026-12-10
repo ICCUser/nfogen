@@ -36,6 +36,12 @@ ENV NFOGEN_FRONTEND_DIST=/app/frontend_dist
 # necessaire, comme l'utilisateur systeme dedie de scripts/install.sh.
 RUN useradd --system --no-create-home --shell /usr/sbin/nologin nfogen \
     && chown -R nfogen:nfogen /app
+
+# Donnees persistantes (base SQLite nfogen.db, dossier staging/) : monter un
+# volume ici, ex. `-v nfogen-data:/data`.
+ENV NFOGEN_DATA_DIR=/data
+RUN mkdir -p /data && chown nfogen:nfogen /data
+VOLUME /data
 USER nfogen
 
 EXPOSE 8000

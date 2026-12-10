@@ -12,8 +12,6 @@ import threading
 import time
 from dataclasses import replace
 
-import pytest
-
 from nfogen import gapscan_results_store as store
 from nfogen.gapscan import GapResult, GapStatus
 from nfogen.quality import build_quality

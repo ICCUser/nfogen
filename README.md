@@ -54,6 +54,22 @@ Mise à jour (remplace le code, garde le token API et les profils utilisateur) :
 sudo ./scripts/update.sh
 ```
 
+**Dossier de données.** nfogen range sa base SQLite `nfogen.db` (config
+GapScan, résultats du dernier scan, inventaire de la Bibliothèque,
+historique d'upload) et son dossier `staging/` dans `NFOGEN_DATA_DIR`
+(`/var/lib/nfogen` avec `install.sh` ; par défaut `~/.local/share/nfogen`
+sous Linux, `%LOCALAPPDATA%\nfogen` sous Windows). **Sauvegardez
+`nfogen.db` avant une mise à jour** (`sudo cp /var/lib/nfogen/nfogen.db
+/var/lib/nfogen/nfogen.db.bak`, service arrêté de préférence). Les profils
+et les comptes nommés restent des fichiers, hors de la base. Au premier
+démarrage après passage en 2.2.0, les anciens fichiers JSON
+(`NFOGEN_GAPSCAN_CONFIG_FILE`, `NFOGEN_GAPSCAN_RESULTS_FILE`,
+`NFOGEN_LIBRARY_INVENTORY_FILE`, `NFOGEN_UPLOAD_HISTORY_FILE`) sont
+importés une seule fois puis renommés `<nom>.imported` (jamais supprimés) ;
+ces quatre variables sont désormais **obsolètes** (import uniquement).
+Procédure de retour arrière : voir [CHANGELOG.md](CHANGELOG.md), version
+2.2.0.
+
 #### TLS (recommandé avant d'exposer l'instance publiquement)
 
 Par défaut, `install.sh` sert du HTTP en clair sur le port 8000 — adapté à un
@@ -109,19 +125,22 @@ docker run -d --name nfogen -p 8000:8000 -e NFOGEN_API_TOKEN=change-moi nfogen
 # Interface + API sur http://localhost:8000
 ```
 
-Par défaut, tout ce que le conteneur écrit (profils, config/résultats
-GapScan si l'extra est ajouté — voir plus bas) est perdu à sa suppression
-(`docker rm`). Pour persister ces données sur l'hôte Windows, montez un
-volume avec `-v` (chemin Windows à gauche, chemin dans le conteneur à
+Le conteneur écrit ses données (base `nfogen.db`, dossier `staging/`) dans
+`/data` (`NFOGEN_DATA_DIR=/data`, déclaré `VOLUME` dans l'image). Sans
+volume monté, elles sont perdues à la suppression du conteneur
+(`docker rm`) : montez toujours un volume, par exemple `-v nfogen-data:/data`
+(volume nommé, ou chemin Windows à gauche, chemin dans le conteneur à
 droite) :
 
 ```powershell
 docker run -d --name nfogen -p 8000:8000 `
   -e NFOGEN_API_TOKEN=change-moi `
-  -v C:\nfogen-data:/data `
+  -v nfogen-data:/data `
   -e NFOGEN_PROFILES_DIR=/data/profiles `
   nfogen
 ```
+
+Sauvegardez `nfogen.db` (dans ce volume) avant de mettre l'image à jour.
 
 L'image Docker n'installe que l'extra `api` (voir plus bas, section
 « Pipeline d'automatisation GapScan ») : le pipeline C411/Sonarr/Radarr n'y
@@ -524,18 +543,16 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
   le `.torrent` existant au lieu de re-uploader.
 
 Installé par défaut sur le déploiement natif (`scripts/install.sh`
-installe les extras `gapscan`+`automation` et configure
-`NFOGEN_GAPSCAN_CONFIG_FILE`/`NFOGEN_GAPSCAN_RESULTS_FILE` sous
-`/var/lib/nfogen/`) ; **absent de l'image Docker** (`Dockerfile`
+installe les extras `gapscan`+`automation` et fixe
+`NFOGEN_DATA_DIR=/var/lib/nfogen`, où vit la base `nfogen.db`) ; **absent de l'image Docker** (`Dockerfile`
 n'installe que l'extra `api`) — `pip install -e ".[api,gapscan,automation]"`
 pour l'activer ailleurs (ajoute aussi `ffmpeg`, requis pour la
 vérification d'intégrité vidéo). `501` sur `/gapscan/*` si l'extra n'est
 pas installé ; `400` si l'extra est bien là mais qu'aucune clé C411 /
 instance Sonarr-Radarr n'est encore configurée. Configuration (URLs +
 clés Sonarr/Radarr/C411/qBittorrent/TMDB) modifiable à chaud depuis la
-page **Réglages** du frontend (`NFOGEN_GAPSCAN_CONFIG_FILE` requis, déjà
-réglé par `install.sh`), ou par variables d'environnement en lecture
-seule sinon (voir [`.env.example`](.env.example)). Endpoints
+page **Réglages** du frontend (stockée dans `nfogen.db`, aucune variable
+requise), ou par variables d'environnement en lecture seule sinon (voir [`.env.example`](.env.example)). Endpoints
 `/gapscan/*` protégés comme `/profiles/store*`.
 
 Historique de conception détaillé (API Torznab C411, politique

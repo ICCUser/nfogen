@@ -151,6 +151,7 @@ def main() -> int:
         # appel Radarr/Sonarr. Statut tracker lu en memoire (runner vide).
         try:
             from fastapi.testclient import TestClient
+
             from nfogen import api
 
             client = TestClient(api.app)

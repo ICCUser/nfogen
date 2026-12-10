@@ -1190,7 +1190,8 @@ interne de `gapscan.py`, désormais publiques et réutilisées par les deux
 modules).
 
 **Historique persistant "déjà traité"** (`nfogen/upload_history_store.py`,
-même patron que `gapscan_results.json`) : un titre est marqué traité dès
+stocké dans `nfogen.db` depuis 2.2.0 ; l'ancien
+`NFOGEN_UPLOAD_HISTORY_FILE` n'est plus qu'importé une fois) : un titre est marqué traité dès
 qu'un "Confirmer" ou un "Envoyer à C411" réussit
 (`commit_job_runner.py`/`upload_prep.py:send_to_tracker`), via une clé
 `radarr_movie_id`/`sonarr_series_id` (distincte de `movie_key`/

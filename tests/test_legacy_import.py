@@ -8,11 +8,13 @@ import logging
 from dataclasses import asdict
 from pathlib import Path
 
-from nfogen import db
-from nfogen import gapscan_config_store
-from nfogen import gapscan_results_store
-from nfogen import library_inventory_store
-from nfogen import upload_history_store
+from nfogen import (
+    db,
+    gapscan_config_store,
+    gapscan_results_store,
+    library_inventory_store,
+    upload_history_store,
+)
 from nfogen.gapscan import GapResult, GapStatus
 from nfogen.gapscan_library import LibraryItem
 from nfogen.quality import ReleaseQuality, build_quality

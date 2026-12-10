@@ -173,56 +173,25 @@ EOF
 else
     echo "    ${ENV_FILE} existe deja : conserve tel quel (token non regenere)"
 fi
-# Ajoute uniquement si absent (jamais si deja present, meme avec une autre
-# valeur) : contrairement a NFOGEN_DOMAIN/NFOGEN_LOCAL_TLS ci-dessous (mode
-# explicitement choisi a chaque execution), GapScan doit garder la valeur
-# de l'admin s'il l'a personnalisee -- fonctionne aussi bien sur une
-# premiere installation qu'une mise a jour d'un ${ENV_FILE} deja existant.
-if [[ -f "${ENV_FILE}" ]] && ! grep -q "^NFOGEN_GAPSCAN_CONFIG_FILE=" "${ENV_FILE}"; then
+# Dossier de donnees : nfogen y range sa base SQLite (nfogen.db : config
+# GapScan, resultats, inventaire Bibliotheque, historique d'upload). Ajoute
+# uniquement si absent (jamais ecrase si l'admin l'a personnalise). Les
+# anciennes lignes NFOGEN_*_FILE d'une installation existante sont
+# conservees telles quelles : elles servent a l'import unique des anciens
+# fichiers JSON au premier demarrage (voir CHANGELOG.md 2.2.0).
+if [[ -f "${ENV_FILE}" ]] && ! grep -q "^NFOGEN_DATA_DIR=" "${ENV_FILE}"; then
     echo "" >> "${ENV_FILE}"
-    echo "# GapScan (voir GAPSCAN.md) : URLs/cles Sonarr/Radarr/C411 enregistrables" >> "${ENV_FILE}"
-    echo "# a chaud depuis la page \"Scan C411\" (PUT /gapscan/config)." >> "${ENV_FILE}"
-    echo "NFOGEN_GAPSCAN_CONFIG_FILE=${DATA_DIR}/gapscan_config.json" >> "${ENV_FILE}"
-fi
-# Meme principe : le dernier scan termine survit desormais a un redemarrage
-# du service (ex. cette meme commande update.sh) au lieu d'etre perdu et de
-# forcer un rescan complet -- note.
-if [[ -f "${ENV_FILE}" ]] && ! grep -q "^NFOGEN_GAPSCAN_RESULTS_FILE=" "${ENV_FILE}"; then
-    echo "NFOGEN_GAPSCAN_RESULTS_FILE=${DATA_DIR}/gapscan_results.json" >> "${ENV_FILE}"
-fi
-# Cache local de l'inventaire Bibliotheque (voir GAPSCAN.md) : evite un
-# appel Radarr/Sonarr a chaque chargement de /library, synchronise en
-# tache de fond -- note.
-if [[ -f "${ENV_FILE}" ]] && ! grep -q "^NFOGEN_LIBRARY_INVENTORY_FILE=" "${ENV_FILE}"; then
-    echo "NFOGEN_LIBRARY_INVENTORY_FILE=${DATA_DIR}/library_inventory.json" >> "${ENV_FILE}"
+    echo "# Dossier de donnees nfogen (base SQLite nfogen.db, dossier staging/)." >> "${ENV_FILE}"
+    echo "NFOGEN_DATA_DIR=${DATA_DIR}" >> "${ENV_FILE}"
 fi
 
 echo "==> Dossier de mise en scene (${DATA_DIR}/staging) pour la generation de .torrent"
 STAGING_DIR="${DATA_DIR}/staging"
 mkdir -p "${STAGING_DIR}"
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${STAGING_DIR}"
-# staging_dir pre-rempli dans gapscan_config.json UNIQUEMENT si absent
-# (jamais si l'admin a deja choisi un autre chemin, meme different) --
-# garantit un chemin ECRIVABLE par defaut sans configuration manuelle : le
-# NAS source (accede en LECTURE SEULE, voir AUTOMATION.md sous-projet 1)
-# ne doit jamais servir de dossier de mise en scene -- confusion reelle
-# signalee par l'utilisateur (2026-09-06, "[Errno 30] Read-only file
-# system" en pointant staging_dir vers le NAS monte en lecture seule).
-GAPSCAN_CONFIG_FILE="${DATA_DIR}/gapscan_config.json"
-run_as_nfogen python3 -c "
-import json
-path = '${GAPSCAN_CONFIG_FILE}'
-try:
-    with open(path, encoding='utf-8') as f:
-        data = json.load(f)
-except (FileNotFoundError, json.JSONDecodeError):
-    data = {}
-if not data.get('staging_dir'):
-    data['staging_dir'] = '${STAGING_DIR}'
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-"
-chmod 600 "${GAPSCAN_CONFIG_FILE}" 2>/dev/null || true
+# Le staging_dir par defaut est desormais <NFOGEN_DATA_DIR>/staging, calcule
+# par nfogen lui-meme : plus rien a pre-remplir ici. Le NAS source (accede en
+# LECTURE SEULE) ne doit jamais servir de dossier de mise en scene.
 
 _set_env_var NFOGEN_DOMAIN "${NFOGEN_DOMAIN}" "${ENV_FILE}"
 _set_env_var NFOGEN_LOCAL_TLS "${NFOGEN_LOCAL_TLS}" "${ENV_FILE}"

@@ -37,11 +37,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from . import db
-from . import gapscan_config_store
-from . import gapscan_results_store
-from . import library_inventory_store
-from . import upload_history_store
+from . import db, gapscan_config_store, gapscan_results_store, library_inventory_store, upload_history_store
 
 logger = logging.getLogger("nfogen.legacy_import")
 

@@ -1,7 +1,8 @@
 """Execution en tache de fond d'un scan GapScan (`nfogen/gapscan.py`).
 
 Etat de travail en memoire (comme `_SESSIONS`/`_LOGIN_ATTEMPTS` dans
-`api.py`), double d'une copie en base : un seul scan a la fois, resultats du dernier scan termine conserves jusqu'au prochain.
+`api.py`), double d'une copie en base : un seul scan a la fois, resultats
+du dernier scan termine conserves jusqu'au prochain.
 
 Persiste dans la base SQLite de nfogen (`gapscan_results_store.py`) : sans
 ca, un redemarrage du processus (ex. `scripts/update.sh`) faisait tout

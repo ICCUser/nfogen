@@ -9,7 +9,7 @@ C411. Historique détaillé des changements : `git log`.
 | Sujet | Décision |
 |---|---|
 | Frontend | Édite `rules.json` + templates des profils existants (catégories fixes). Pas de moteur de rendu inédit. |
-| Stockage des profils | Fichiers sur disque (`NFOGEN_PROFILES_DIR`), un profil = un dossier. Export/import `.zip`. Pas de base de données. |
+| Stockage des profils | Fichiers sur disque (`NFOGEN_PROFILES_DIR`), un profil = un dossier. Export/import `.zip`. Décision « Pas de base de données » révisée le 2026-12-03 : config GapScan, résultats de scan, inventaire Bibliothèque et historique d'upload vivent désormais dans une base SQLite (`nfogen.db`, `NFOGEN_DATA_DIR`) ; les profils (dossiers) et les comptes (`accounts.py`, JSON) restent hors de la base. |
 | Authentification | Token API partagé (`NFOGEN_API_TOKEN`) et/ou comptes nommés (`NFOGEN_ACCOUNTS_FILE`, rôle admin unique, `nfogen/accounts.py`). `POST /login` pose un cookie httpOnly ; `require_token` accepte ce cookie ou l'en-tête `Authorization`. Protège toujours `/profiles/store*`/`/accounts*` ; protège `/generate*` seulement si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1`. Pas de base de données : comptes en JSON (PBKDF2-HMAC-SHA256), sessions en mémoire, throttle anti-bruteforce (5 essais/30s). |
 | Stack frontend | React + Vite (SPA), consomme l'API FastAPI existante. |
 | Déploiement | Repo unique (front + back) ; script natif Debian/Ubuntu (`scripts/install.sh`) en priorité, image Docker en option. |

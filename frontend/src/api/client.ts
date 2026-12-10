@@ -300,7 +300,7 @@ export function gapscanConfig(profile = "c411"): Promise<GapscanConfig> {
   return request<GapscanConfig>(`/gapscan/config${qs ? `?${qs}` : ""}`);
 }
 
-/** Enregistre cote serveur (fichier NFOGEN_GAPSCAN_CONFIG_FILE) : seuls les
+/** Enregistre cote serveur (base de donnees de nfogen) : seuls les
  * champs fournis changent, les autres restent inchanges. Les cles ne sont
  * jamais renvoyees, meme dans la reponse de cet appel. `tracker_*` sont
  * namespaces par `profile` (voir AUTOMATION.md, sous-projet 4b). */
