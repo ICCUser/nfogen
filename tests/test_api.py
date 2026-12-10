@@ -3226,3 +3226,208 @@ def test_gapscan_and_seed_match_share_profile_pacer(reload_api, monkeypatch):
     assert gap_client.pacer is not None
     assert gap_client.pacer is captured["c"].pacer
     gap_client.close()
+
+
+# --------------------------------------------------------------------------- #
+# Registre des taches : GET /tasks, POST /tasks/{id}/cancel, reprise au demarrage
+# --------------------------------------------------------------------------- #
+def _wait_task_state(task_id: str, state: str, timeout: float = 5.0) -> None:
+    from nfogen import task_manager
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        snap = task_manager.get(task_id)
+        if snap is not None and snap["state"] == state:
+            return
+        time.sleep(0.01)
+    raise AssertionError(f"tache {task_id} jamais passee a {state}")
+
+
+def test_tasks_lists_active_queued_recent_and_pacers(reload_api):
+    from nfogen import task_manager, tracker_pacer
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    gate = threading.Event()
+    running_id = task_manager.submit("commit", "Run", lambda h: gate.wait(5), queue="q")
+    queued_id = task_manager.submit("commit", "Wait", lambda h: None, queue="q")
+    done_id = task_manager.submit("seed_match", "Fini", lambda h: None)
+    _wait_task_state(done_id, "done")
+    tracker_pacer.for_profile("c411", 0.0)
+    try:
+        client = TestClient(mod.app)
+        resp = client.get("/tasks")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert [t["id"] for t in data["active"]] == [running_id]
+        assert [t["id"] for t in data["queued"]] == [queued_id]
+        assert [t["id"] for t in data["recent"]] == [done_id]
+        assert data["active"][0]["cancellable"] is True
+        assert data["queued"][0]["cancellable"] is True
+        assert data["recent"][0]["cancellable"] is False
+        assert "c411" in data["pacers"]
+    finally:
+        gate.set()
+
+
+def test_tasks_gapscan_and_library_sync_not_cancellable(reload_api):
+    from nfogen import task_manager
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    gate = threading.Event()
+    gap_id = task_manager.submit("gapscan", "Scan", lambda h: gate.wait(5))
+    sync_id = task_manager.submit("library_sync", "Synchro", lambda h: gate.wait(5))
+    try:
+        client = TestClient(mod.app)
+        active = {t["id"]: t for t in client.get("/tasks").json()["active"]}
+        assert active[gap_id]["cancellable"] is False
+        assert active[sync_id]["cancellable"] is False
+        for task_id in (gap_id, sync_id):
+            resp = client.post(f"/tasks/{task_id}/cancel")
+            assert resp.status_code == 409
+            assert resp.json()["detail"] == "Cette tâche ne peut pas être annulée ici."
+    finally:
+        gate.set()
+
+
+def test_tasks_requires_token(reload_api):
+    mod = reload_api(NFOGEN_API_TOKEN="secret123")
+    client = TestClient(mod.app)
+    assert client.get("/tasks").status_code == 401
+    assert client.post("/tasks/x/cancel").status_code == 401
+    assert client.get("/tasks", headers={"Authorization": "Bearer secret123"}).status_code == 200
+
+
+def test_tasks_recent_out_of_range_is_422(reload_api):
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+    assert client.get("/tasks?recent=0").status_code == 422
+    assert client.get("/tasks?recent=201").status_code == 422
+    assert client.get("/tasks?recent=200").status_code == 200
+    assert client.get("/tasks?recent=1").status_code == 200
+
+
+def test_cancel_task_route(reload_api):
+    from nfogen import task_manager
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    gate = threading.Event()
+    seen: dict = {}
+
+    def target(handle):
+        seen["event"] = handle.cancel_event
+        gate.wait(5)
+
+    task_id = task_manager.submit("seed_match", "Long", target)
+    try:
+        client = TestClient(mod.app)
+        resp = client.post(f"/tasks/{task_id}/cancel")
+        assert resp.status_code == 200
+        assert resp.json() == {"cancelled": True}
+        deadline = time.monotonic() + 5.0
+        while "event" not in seen and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert seen["event"].is_set()
+    finally:
+        gate.set()
+
+
+def test_cancel_unknown_task_is_404(reload_api):
+    from nfogen import task_manager
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+    resp = client.post("/tasks/inconnue/cancel")
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Tâche introuvable ou déjà terminée."
+    done_id = task_manager.submit("seed_match", "Fini", lambda h: None)
+    _wait_task_state(done_id, "done")
+    resp = client.post(f"/tasks/{done_id}/cancel")
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Tâche introuvable ou déjà terminée."
+
+
+def test_cancel_queued_commit_via_tasks_reflected_in_runner(reload_api, tmp_path, monkeypatch):
+    staging_dir = tmp_path / "staging"
+    staging_dir.mkdir()
+    source = tmp_path / "source.mkv"
+    source.write_bytes(b"contenu")
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    importlib.reload(mod.commit_job_runner)
+    gate = threading.Event()
+
+    def blocking_commit(*args, **kwargs):
+        gate.wait(5)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(mod.upload_prep, "commit_upload", blocking_commit)
+    client = TestClient(mod.app)
+    client.put(
+        "/gapscan/config",
+        json={
+            "tracker_announce_url": "https://c411.example/announce/abc123",
+            "staging_dir": str(staging_dir),
+        },
+    )
+    body = {"release_name": "X", "files": [{"source_path": str(source), "staged_name": "X.mkv"}]}
+    try:
+        job_a = client.post("/gapscan/prepare-upload/commit", json=body).json()["job_id"]
+        job_b = client.post("/gapscan/prepare-upload/commit", json=body).json()["job_id"]
+        assert client.get(f"/gapscan/commit-jobs/{job_b}").json()["state"] == "queued"
+        resp = client.post(f"/tasks/{job_b}/cancel")
+        assert resp.status_code == 200
+        assert client.get(f"/gapscan/commit-jobs/{job_b}").json()["state"] == "cancelled"
+        assert client.get(f"/gapscan/commit-jobs/{job_a}").json()["state"] != "cancelled"
+    finally:
+        gate.set()
+
+
+def test_tasks_payload_contains_no_secret(reload_api, tmp_path):
+    from nfogen import task_manager
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+    client.put(
+        "/gapscan/config",
+        json={
+            "tracker_api_key": "TRK-KEY-9",
+            "tracker_announce_url": "https://c411.example/announce/PASSKEY-XYZ",
+        },
+    )
+    task_manager.submit("seed_match", "Titre", lambda h: None)
+    done_id = task_manager.submit("seed_match", "Echec", lambda h: (_ for _ in ()).throw(
+        RuntimeError("https://c411.example/announce/PASSKEY-XYZ?apikey=TRK-KEY-9")))
+    _wait_task_state(done_id, "error")
+    text = client.get("/tasks").text
+    assert "TRK-KEY-9" not in text
+    assert "PASSKEY-XYZ" not in text
+
+
+def test_startup_recovers_interrupted_tasks(reload_api):
+    from nfogen import task_manager
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    conn = db.connect()
+    conn.execute(
+        "INSERT INTO tasks(id, kind, title, state, created_at, started_at) "
+        "VALUES('old-1', 'commit', 'Ancienne', 'running', 1.0, 1.0)"
+    )
+    conn.commit()
+    with TestClient(mod.app) as client:
+        data = client.get("/tasks").json()
+    assert data["active"] == []
+    old = [t for t in data["recent"] if t["id"] == "old-1"]
+    assert old and old[0]["state"] == "interrupted"
+    assert old[0]["error"] == task_manager.RECOVER_MESSAGE
+
+
+def test_startup_survives_recover_failure(reload_api, monkeypatch):
+    from nfogen import task_manager
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+
+    def boom():
+        raise RuntimeError("base cassee")
+
+    monkeypatch.setattr(task_manager, "recover", boom)
+    with TestClient(mod.app) as client:
+        assert client.get("/tasks").status_code == 200

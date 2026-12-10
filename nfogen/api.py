@@ -46,7 +46,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accounts, db, engine, profile_store, tracker_pacer
+from . import accounts, db, engine, profile_store, task_manager, tracker_pacer
 from .accounts import AccountsError
 from .profile_store import ProfileStoreError
 from .tracker_pacer import TrackerBusy
@@ -705,6 +705,19 @@ def _require_gapscan_available() -> None:
 
 
 @app.on_event("startup")
+def _recover_interrupted_tasks() -> None:
+    """Reprise du registre des taches : celles restees `queued`/`running`
+    d'un ancien processus passent a `interrupted`. S'execute avant la synchro
+    Bibliotheque (declaree apres) et ne doit jamais empecher le demarrage."""
+    try:
+        task_manager.recover()
+    except Exception:
+        logging.getLogger("nfogen.api").warning(
+            "Reprise des taches interrompues en echec, demarrage poursuivi."
+        )
+
+
+@app.on_event("startup")
 def _start_library_sync() -> None:
     """Demarre la synchro en tache de fond de l'inventaire Bibliotheque
     UNIQUEMENT si la base SQLite est utilisable -- sinon rien ne change :
@@ -716,6 +729,57 @@ def _start_library_sync() -> None:
     qui ne l'invoque pas explicitement."""
     if _GAPSCAN_AVAILABLE and library_inventory_store.is_configured():
         library_sync_runner.start(_LIBRARY_SYNC_INTERVAL_SECONDS)
+
+
+# --------------------------------------------------------------------------- #
+# Registre des taches de fond (voir task_manager.py)
+# --------------------------------------------------------------------------- #
+_NON_CANCELLABLE_TASK_KINDS = frozenset({"gapscan", "library_sync"})
+_RUNNER_STATUS_RECONCILE = {
+    "commit": "commit_job_runner",
+    "integrity": "integrity_job_runner",
+    "upload_preview": "upload_preview_job_runner",
+    "seed_match": "seed_match_job_runner",
+}
+
+
+def _task_payload(task: dict[str, Any]) -> dict[str, Any]:
+    payload = dict(task)
+    payload["cancellable"] = (
+        task["state"] in (task_manager.QUEUED, task_manager.RUNNING)
+        and task["kind"] not in _NON_CANCELLABLE_TASK_KINDS
+    )
+    return payload
+
+
+@app.get("/tasks", dependencies=[Depends(require_token)])
+def list_tasks_route(recent: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+    data = task_manager.list_tasks(recent=recent)
+    return {
+        "active": [_task_payload(t) for t in data["active"]],
+        "queued": [_task_payload(t) for t in data["queued"]],
+        "recent": [_task_payload(t) for t in data["recent"]],
+        "pacers": tracker_pacer.all_status(),
+    }
+
+
+@app.post("/tasks/{task_id}/cancel", dependencies=[Depends(require_token)])
+def cancel_task_route(task_id: str) -> dict[str, bool]:
+    task = task_manager.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Tâche introuvable ou déjà terminée.")
+    if task["kind"] in _NON_CANCELLABLE_TASK_KINDS:
+        raise HTTPException(status_code=409, detail="Cette tâche ne peut pas être annulée ici.")
+    if not task_manager.cancel(task_id):
+        raise HTTPException(status_code=404, detail="Tâche introuvable ou déjà terminée.")
+    runner_name = _RUNNER_STATUS_RECONCILE.get(task["kind"])
+    runner = globals().get(runner_name) if runner_name else None
+    if runner is not None:
+        try:
+            runner.status(task_id)  # reconcilie l'etat metier avec le registre
+        except Exception:
+            pass
+    return {"cancelled": True}
 
 
 @app.get("/gapscan/config", dependencies=[Depends(require_token)])
