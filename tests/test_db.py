@@ -189,3 +189,23 @@ def test_dead_thread_connection_is_closed_and_untracked():
     with pytest.raises(sqlite3.ProgrammingError):
         dead.execute("SELECT 1")
     assert all(c is not dead for _, c in db._conns)
+
+
+def test_schema_version_2_adds_tasks_table_to_v1_db(monkeypatch):
+    assert db.SCHEMA_VERSION == 2
+    # Base en version 1 (processus precedent), puis migration vers la 2.
+    all_migrations = db.MIGRATIONS
+    monkeypatch.setattr(db, "MIGRATIONS", all_migrations[:1])
+    conn = db.connect()
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    monkeypatch.setattr(db, "MIGRATIONS", all_migrations)
+    db.reset_for_tests()
+    conn = db.connect()
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(tasks)")]
+    assert cols == [
+        "id", "kind", "title", "state", "step", "percent", "created_at",
+        "started_at", "finished_at", "error", "result",
+    ]
+    indexes = {r[1] for r in conn.execute("PRAGMA index_list(tasks)")}
+    assert {"idx_tasks_state", "idx_tasks_created_at"} <= indexes

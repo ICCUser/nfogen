@@ -66,7 +66,33 @@ def _migration_1(conn: sqlite3.Connection) -> None:
             conn.execute(stmt)
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_migration_1]
+def _migration_2(conn: sqlite3.Connection) -> None:
+    """Registre persistant des taches (nfogen/task_manager.py). Aucun
+    parametre d'entree stocke : seulement ce qui est deja affiche."""
+    for stmt in (
+        """
+        CREATE TABLE tasks (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            state TEXT NOT NULL,
+            step TEXT,
+            percent REAL,
+            created_at REAL NOT NULL,
+            started_at REAL,
+            finished_at REAL,
+            error TEXT,
+            result TEXT
+        );
+        CREATE INDEX idx_tasks_state ON tasks(state);
+        CREATE INDEX idx_tasks_created_at ON tasks(created_at);
+        """
+    ).split(";"):
+        if stmt.strip():
+            conn.execute(stmt)
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_migration_1, _migration_2]
 SCHEMA_VERSION: int = len(MIGRATIONS)
 
 # Etat global, protege par _lock (RLock : legacy_import peut rappeler connect()).
