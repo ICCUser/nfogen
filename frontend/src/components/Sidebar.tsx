@@ -1,5 +1,7 @@
-import { FilePlus, FileText, Library, Send, Settings } from "lucide-react";
+import { FilePlus, FileText, Library, ListChecks, Send, Settings } from "lucide-react";
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
+import { getTasks } from "../api/client";
 
 /** Rail lateral fixe (icone + libelle) sur desktop, inspire de la suite
  * *arr (Radarr/Sonarr) -- remplace la nav du haut precedente (App.tsx).
@@ -17,6 +19,9 @@ const LINKS = [
   { to: "/", label: "Générer", short: "Générer", icon: FilePlus, end: true },
   { to: "/library", label: "Bibliothèque", short: "Bibliothèque", icon: Library, end: false },
   { to: "/seed-queue", label: "À mettre en seed", short: "Seed", icon: Send, end: false },
+  // "/taches" et non "/tasks" : la route API GET /tasks masquerait le
+  // repli SPA au rechargement (meme precedent que /profils vs /profiles).
+  { to: "/taches", label: "Tâches", short: "Tâches", icon: ListChecks, end: false },
   { to: "/profils", label: "Profils", short: "Profils", icon: FileText, end: false },
   { to: "/settings", label: "Réglages", short: "Réglages", icon: Settings, end: false },
 ] as const;
@@ -29,7 +34,36 @@ function linkClass({ isActive }: { isActive: boolean }) {
   }`;
 }
 
+const TASKS_POLL_MS = 5000;
+
+/** Nombre de taches actives + en attente (GET /tasks), rafraichi toutes les
+ * 5 s tant que l'onglet est visible. Un echec garde la derniere valeur :
+ * un simple compteur ne doit jamais casser la navigation. */
+function useTaskCount(): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    async function refresh() {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const data = await getTasks(1);
+        if (alive) setCount(data.active.length + data.queued.length);
+      } catch {
+        // best effort -- on garde la derniere valeur connue
+      }
+    }
+    refresh();
+    const id = window.setInterval(refresh, TASKS_POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
+  return count;
+}
+
 export default function Sidebar() {
+  const taskCount = useTaskCount();
   return (
     <nav
       aria-label="Navigation principale"
@@ -39,10 +73,35 @@ export default function Sidebar() {
         nfogen<span className="font-mono text-sm text-accent">.nfo</span>
       </div>
       {LINKS.map(({ to, label, short, icon: Icon, end }) => (
-        <NavLink key={to} to={to} end={end} aria-label={label} className={linkClass}>
-          <Icon size={18} aria-hidden="true" />
+        <NavLink
+          key={to}
+          to={to}
+          end={end}
+          aria-label={to === "/taches" && taskCount > 0 ? `${label} (${taskCount} en cours ou en attente)` : label}
+          className={linkClass}
+        >
+          <span className="relative inline-flex">
+            <Icon size={18} aria-hidden="true" />
+            {to === "/taches" && taskCount > 0 && (
+              <span
+                data-testid="tasks-count"
+                aria-hidden="true"
+                className="absolute -top-1.5 -right-2.5 min-w-4 rounded-full bg-accent px-1 text-center text-[10px] font-medium leading-4 text-surface md:hidden"
+              >
+                {taskCount}
+              </span>
+            )}
+          </span>
           <span className="whitespace-nowrap md:hidden">{short}</span>
           <span className="hidden md:inline">{label}</span>
+          {to === "/taches" && taskCount > 0 && (
+            <span
+              aria-hidden="true"
+              className="ml-auto hidden rounded-full bg-accent px-1.5 text-xs font-medium text-surface md:inline"
+            >
+              {taskCount}
+            </span>
+          )}
         </NavLink>
       ))}
     </nav>

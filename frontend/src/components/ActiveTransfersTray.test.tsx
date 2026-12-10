@@ -56,3 +56,11 @@ it("Annuler appelle cancelCommitJob avec le bon job_id", async () => {
 
   expect(cancelCommitJob).toHaveBeenCalledWith("job-1");
 });
+
+it("affiche « En attente » pour une tache en file (queued), comptee comme active", async () => {
+  vi.mocked(listCommitJobs).mockResolvedValue([{ ...ACTIVE_JOB, state: "queued" as const, percent: 0 }]);
+  render(<ActiveTransfersTray />);
+
+  expect(await screen.findByText(/En attente/)).toBeInTheDocument();
+  expect(screen.queryByText(/queued/)).not.toBeInTheDocument();
+});

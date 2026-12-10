@@ -1,0 +1,148 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../api/client", () => ({
+  getTasks: vi.fn(),
+  cancelTask: vi.fn(),
+}));
+
+import { cancelTask, getTasks } from "../api/client";
+import type { Task, TasksResponse } from "../api/types";
+import { ApiError } from "../api/types";
+import TasksPage from "./TasksPage";
+
+const NOW = 1_800_000_000;
+
+function task(over: Partial<Task>): Task {
+  return {
+    id: "t", kind: "commit", title: "Titre", state: "running", step: null, percent: null,
+    created_at: NOW - 120, started_at: NOW - 60, finished_at: null, error: null, result: null,
+    cancellable: true, ...over,
+  };
+}
+
+const RESPONSE: TasksResponse = {
+  active: [task({ id: "a1", kind: "commit", title: "Movie.2020.BluRay-TEAM", step: "staging", percent: 42 })],
+  queued: [task({ id: "q1", kind: "integrity", title: "Show.S01.WEB-TEAM", state: "queued", started_at: null })],
+  recent: [
+    task({ id: "r1", kind: "gapscan", title: "Scan c411", state: "done", finished_at: NOW - 10, cancellable: false }),
+    task({
+      id: "r2", kind: "upload_preview", title: "Bernie.1996", state: "interrupted",
+      finished_at: NOW - 5, error: "Interrompue par un redémarrage de nfogen.", cancellable: false,
+    }),
+  ],
+  pacers: {
+    c411: { base_interval: 2, current_interval: 2, paused_until: null, last_rate_limited_at: null, requests_last_minute: 3 },
+  },
+};
+
+beforeEach(() => {
+  vi.mocked(getTasks).mockReset();
+  vi.mocked(cancelTask).mockReset();
+  vi.spyOn(Date, "now").mockReturnValue(NOW * 1000);
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("TasksPage", () => {
+  it("affiche les trois blocs, les libelles francais et la cadence tracker", async () => {
+    vi.mocked(getTasks).mockResolvedValue(RESPONSE);
+    render(<TasksPage />);
+
+    expect(await screen.findByText("Movie.2020.BluRay-TEAM")).toBeInTheDocument();
+    const enCours = screen.getByRole("region", { name: "En cours" });
+    const enAttente = screen.getByRole("region", { name: "En attente" });
+    const recentes = screen.getByRole("region", { name: "Récentes" });
+
+    expect(within(enCours).getByText("Mise en scène")).toBeInTheDocument();
+    expect(within(enCours).getByText("en cours")).toBeInTheDocument();
+    expect(within(enCours).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+    expect(within(enAttente).getByText("Show.S01.WEB-TEAM")).toBeInTheDocument();
+    expect(within(enAttente).getByText("Vérification d'intégrité")).toBeInTheDocument();
+    expect(within(enAttente).getByText("en attente")).toBeInTheDocument();
+    expect(within(recentes).getByText("Scan GapScan")).toBeInTheDocument();
+    expect(within(recentes).getByText("terminée")).toBeInTheDocument();
+    expect(within(recentes).getByText("Prévisualisation")).toBeInTheDocument();
+
+    expect(screen.getByText("C411 : 1 requête / 2 s")).toBeInTheDocument();
+    // Jamais de libelle brut
+    expect(screen.queryByText("queued")).not.toBeInTheDocument();
+  });
+
+  it("une tache interrompue affiche « interrompue » et son message", async () => {
+    vi.mocked(getTasks).mockResolvedValue(RESPONSE);
+    render(<TasksPage />);
+
+    const recentes = await screen.findByRole("region", { name: "Récentes" });
+    expect(within(recentes).getByText("interrompue")).toBeInTheDocument();
+    expect(within(recentes).getByText("Interrompue par un redémarrage de nfogen.")).toBeInTheDocument();
+  });
+
+  it("Annuler appelle cancelTask, uniquement pour les taches annulables", async () => {
+    vi.mocked(getTasks).mockResolvedValue({
+      ...RESPONSE,
+      active: [...RESPONSE.active, task({ id: "g1", kind: "gapscan", title: "Scan bloque", cancellable: false })],
+    });
+    vi.mocked(cancelTask).mockResolvedValue({ cancelled: true });
+    const user = userEvent.setup();
+    render(<TasksPage />);
+
+    const enCours = await screen.findByRole("region", { name: "En cours" });
+    // 1 bouton en cours (gapscan non annulable) + 1 en attente
+    expect(within(enCours).getAllByRole("button", { name: /Annuler/ })).toHaveLength(1);
+    await user.click(within(enCours).getByRole("button", { name: /Annuler/ }));
+
+    expect(cancelTask).toHaveBeenCalledWith("a1");
+    await waitFor(() => expect(getTasks).toHaveBeenCalledTimes(2));
+  });
+
+  it("un refus d'annulation (409) s'affiche en bandeau sans casser la page", async () => {
+    vi.mocked(getTasks).mockResolvedValue(RESPONSE);
+    vi.mocked(cancelTask).mockRejectedValue(new ApiError(409, "Cette tâche ne peut pas être annulée ici."));
+    const user = userEvent.setup();
+    render(<TasksPage />);
+
+    const enAttente = await screen.findByRole("region", { name: "En attente" });
+    await user.click(within(enAttente).getByRole("button", { name: /Annuler/ }));
+
+    expect(await screen.findByText("Cette tâche ne peut pas être annulée ici.")).toBeInTheDocument();
+    expect(screen.getByText("Movie.2020.BluRay-TEAM")).toBeInTheDocument();
+  });
+
+  it("affiche la pause du pacer et masque l'entete sans pacer", async () => {
+    vi.mocked(getTasks).mockResolvedValue({
+      ...RESPONSE,
+      pacers: {
+        c411: {
+          base_interval: 2, current_interval: 8, paused_until: NOW + 600,
+          last_rate_limited_at: NOW - 5, requests_last_minute: 0,
+        },
+      },
+    });
+    const { unmount } = render(<TasksPage />);
+    expect(await screen.findByText(/en pause jusqu'à \d{2}:\d{2}/)).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(getTasks).mockResolvedValue({ ...RESPONSE, pacers: {} });
+    render(<TasksPage />);
+    expect(await screen.findByText("Movie.2020.BluRay-TEAM")).toBeInTheDocument();
+    expect(screen.queryByText(/requête/)).not.toBeInTheDocument();
+  });
+
+  it("un echec d'actualisation garde les dernieres donnees", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(getTasks).mockResolvedValueOnce(RESPONSE).mockRejectedValue(new ApiError(0, "Connexion perdue"));
+      render(<TasksPage />);
+      expect(await screen.findByText("Movie.2020.BluRay-TEAM")).toBeInTheDocument();
+
+      await vi.advanceTimersByTimeAsync(2100);
+
+      expect(await screen.findByText(/Actualisation impossible/)).toBeInTheDocument();
+      expect(screen.getByText("Movie.2020.BluRay-TEAM")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

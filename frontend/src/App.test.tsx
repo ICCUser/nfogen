@@ -8,9 +8,10 @@ vi.mock("./api/client", () => ({
   gapscanConfig: vi.fn(),
   gapscanStatus: vi.fn(),
   libraryResults: vi.fn(),
+  getTasks: vi.fn(),
 }));
 
-import { gapscanConfig, gapscanStatus, libraryResults, listAllProfiles, readManagedProfile } from "./api/client";
+import { gapscanConfig, gapscanStatus, getTasks, libraryResults, listAllProfiles, readManagedProfile } from "./api/client";
 import App from "./App";
 
 beforeEach(() => {
@@ -31,6 +32,7 @@ beforeEach(() => {
     state: "idle", total: 0, processed: 0, started_at: null, finished_at: null, error: null, log: [],
   });
   vi.mocked(libraryResults).mockResolvedValue({ items: [], total: 0, season_packs: [] });
+  vi.mocked(getTasks).mockResolvedValue({ active: [], queued: [], recent: [], pacers: {} });
 });
 
 describe("App", () => {
@@ -69,5 +71,14 @@ describe("App", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole("link", { name: /À mettre en seed/i })).toBeInTheDocument();
+  });
+
+  it("sert la page Tâches sur /taches", async () => {
+    render(
+      <MemoryRouter initialEntries={["/taches"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("heading", { name: "Tâches", level: 1 })).toBeInTheDocument();
   });
 });

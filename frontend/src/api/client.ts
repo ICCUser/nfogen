@@ -18,6 +18,7 @@ import type {
   SeedMatchJob,
   SeedQueueEntry,
   SendToTrackerResult,
+  TasksResponse,
   TemplatesDocument,
   UploadPrepFile,
   UploadPreviewJob,
@@ -631,4 +632,17 @@ export function sendToTracker(params: {
       direct: params.direct ?? false,
     }),
   });
+}
+
+// --------------------------------------------------------------------------- //
+// Registre des taches de fond
+// --------------------------------------------------------------------------- //
+export function getTasks(recent?: number): Promise<TasksResponse> {
+  const query = recent === undefined ? "" : `?recent=${encodeURIComponent(String(recent))}`;
+  return request<TasksResponse>(`/tasks${query}`);
+}
+
+/** 404 : tache inconnue ou deja terminee ; 409 : non annulable ici. */
+export function cancelTask(id: string): Promise<{ cancelled: boolean }> {
+  return request<{ cancelled: boolean }>(`/tasks/${encodeURIComponent(id)}/cancel`, { method: "POST" });
 }

@@ -384,6 +384,7 @@ export interface UploadCommitResult {
 /** POST /gapscan/prepare-upload/commit ne bloque plus : cree une tache de
  * fond suivie via job_id (AUTOMATION.md, sous-projet 4c). */
 export type CommitJobState =
+  | "queued"
   | "staging"
   | "generating_nfo"
   | "building_torrent"
@@ -407,7 +408,7 @@ export interface CommitJob {
  * (AUTOMATION.md, sous-projet 7 -- verification approfondie du fichier
  * video). Meme patron que CommitJob : tache de fond suivie en polling,
  * jamais de blocage de la page sur un gros fichier. */
-export type IntegrityJobState = "verifying" | "done" | "error" | "cancelled";
+export type IntegrityJobState = "queued" | "verifying" | "done" | "error" | "cancelled";
 
 export interface VideoIntegrityReport {
   passed: boolean;
@@ -480,4 +481,45 @@ export interface SendToTrackerResult {
    * avoir lieu (qBittorrent non configuré) -- jamais bloquant, l'upload
    * C411 a déjà réussi à ce stade. Toujours null en mode brouillon. */
   seed_warning: string | null;
+}
+
+// --------------------------------------------------------------------------- //
+// Registre des taches de fond (GET /tasks, POST /tasks/{id}/cancel)
+// --------------------------------------------------------------------------- //
+export type TaskKind = "commit" | "integrity" | "upload_preview" | "seed_match" | "gapscan" | "library_sync";
+
+export type TaskState = "queued" | "running" | "done" | "error" | "cancelled" | "interrupted" | "mismatch";
+
+export interface Task {
+  id: string;
+  kind: TaskKind;
+  title: string;
+  state: TaskState;
+  step: string | null;
+  /** 0-100, ou null si la progression est inconnue. */
+  percent: number | null;
+  /** Horodatages epoch en secondes (float). */
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+  error: string | null;
+  result: unknown;
+  cancellable: boolean;
+}
+
+/** Cadence des requetes tracker d'un profil (nfogen/tracker_pacer.py). */
+export interface PacerStatus {
+  base_interval: number;
+  current_interval: number;
+  /** Epoch en secondes, ou null hors pause. */
+  paused_until: number | null;
+  last_rate_limited_at: number | null;
+  requests_last_minute: number;
+}
+
+export interface TasksResponse {
+  active: Task[];
+  queued: Task[];
+  recent: Task[];
+  pacers: Record<string, PacerStatus>;
 }

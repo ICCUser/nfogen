@@ -5,12 +5,15 @@ import ProgressBar from "./ProgressBar";
 import Button from "./Button";
 
 const STEP_LABELS: Record<string, string> = {
+  queued: "En attente",
   staging: "Mise en scène",
   generating_nfo: "Génération du .nfo",
   building_torrent: "Génération du torrent",
 };
 
-const ACTIVE_STATES = ["staging", "generating_nfo", "building_torrent"];
+// "queued" : la tache attend son tour dans la file du registre -- deja
+// active du point de vue de l'utilisateur (annulable, affichee).
+const ACTIVE_STATES = ["queued", "staging", "generating_nfo", "building_torrent"];
 
 /** Encart INDEPENDANT de tout panneau "Preparer l'upload" ouvert -- visible
  * meme apres un rechargement de page (AUTOMATION.md, sous-projet 4c) :

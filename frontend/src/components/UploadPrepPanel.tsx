@@ -29,6 +29,7 @@ import { useProfile } from "../useProfile";
 import Button from "./Button";
 
 const STEP_LABELS: Record<string, string> = {
+  queued: "En attente",
   staging: "Mise en scène",
   generating_nfo: "Génération du .nfo",
   building_torrent: "Génération du torrent",
@@ -528,7 +529,10 @@ export default function UploadPrepPanel({
               </p>
               <ProgressBar value={integrityJobs[index].percent} label="Vérification approfondie du fichier" />
               <div className="flex items-center justify-between text-xs text-ink-dim">
-                <span>Vérification du fichier… — {Math.round(integrityJobs[index].percent)}%</span>
+                <span>
+                  {integrityJobs[index].state === "queued" ? "En attente" : "Vérification du fichier…"} —{" "}
+                  {Math.round(integrityJobs[index].percent)}%
+                </span>
                 <Button variant="link-danger" onClick={() => handleCancelIntegrity(index)}>
                   Annuler
                 </Button>

@@ -7,6 +7,7 @@ import ProfilesListPage from "./pages/ProfilesListPage";
 import ProfileEditorPage from "./pages/ProfileEditorPage";
 import SeedQueuePage from "./pages/SeedQueuePage";
 import SettingsPage from "./pages/SettingsPage";
+import TasksPage from "./pages/TasksPage";
 import { ProfileProvider } from "./ProfileContext";
 import { useProfile } from "./useProfile";
 
@@ -63,6 +64,8 @@ function AppShell() {
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/library" element={<LibraryPage />} />
               <Route path="/seed-queue" element={<SeedQueuePage />} />
+              {/* "/taches" : l'API sert deja GET /tasks (repli SPA masque au rechargement). */}
+              <Route path="/taches" element={<TasksPage />} />
             </Routes>
           </ErrorBoundary>
         </main>
