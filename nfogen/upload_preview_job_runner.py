@@ -21,9 +21,10 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import PurePath
 from typing import Any, Optional
 
-from . import upload_prep
+from . import task_manager, upload_prep
 from .cancellation import OperationCancelled
 
 
@@ -51,7 +52,6 @@ class UploadPreviewJobProgress:
 
 _lock = threading.Lock()
 _jobs: dict[str, UploadPreviewJobProgress] = {}
-_cancel_events: dict[str, threading.Event] = {}
 
 
 def start(
@@ -64,53 +64,80 @@ def start(
     (voir upload_prep._validate_known_source_paths) reste faite DANS
     preview_upload(), donc encore a l'interieur du thread de fond ; une
     erreur de validation devient un etat "error" du job, jamais une
-    exception synchrone ici (coherent avec les autres job runners)."""
+    exception synchrone ici (coherent avec les autres job runners).
+
+    `job_id` = id de la tache du registre task_manager (kind
+    "upload_preview", sans file d'attente : plusieurs previsualisations en
+    parallele). L'Event d'annulation est celui de la tache : le registre
+    (POST /tasks/{id}/cancel) et `cancel()` ci-dessous levent le meme."""
     job_id = uuid.uuid4().hex
-    cancel_event = threading.Event()
     job = UploadPreviewJobProgress(job_id=job_id, state=UploadPreviewJobState.ANALYZING)
     with _lock:
         _jobs[job_id] = job
-        _cancel_events[job_id] = cancel_event
 
-    args = (
-        job_id, local_paths, profile, title_override, season_pack, cancel_event,
-        tmdb_id, media_type, fallback_title,
-    )
-    thread = threading.Thread(target=_run, args=args, daemon=True)
-    thread.start()
+    def target(handle: task_manager.TaskHandle) -> None:
+        _run(
+            handle, local_paths, profile, title_override, season_pack,
+            tmdb_id, media_type, fallback_title,
+        )
+
+    title = title_override or fallback_title or _folder_name(local_paths)
+    try:
+        task_manager.submit("upload_preview", title, target, task_id=job_id)
+    except Exception:
+        with _lock:
+            _jobs.pop(job_id, None)
+        raise
     return job_id
 
 
+def _folder_name(local_paths: list[str]) -> str:
+    """Nom lisible pour le registre quand l'appelant n'en fournit pas :
+    dernier segment du premier chemin."""
+    if not local_paths:
+        return "Aperçu de l'upload"
+    return PurePath(local_paths[0].replace("\\", "/")).name or local_paths[0]
+
+
 def _run(
-    job_id: str, local_paths: list[str], profile: str, title_override: Optional[str],
-    season_pack: Optional[upload_prep.SeasonPackRequest], cancel_event: threading.Event,
+    handle: task_manager.TaskHandle, local_paths: list[str], profile: str,
+    title_override: Optional[str], season_pack: Optional[upload_prep.SeasonPackRequest],
     tmdb_id: Optional[int] = None, media_type: Optional[str] = None,
     fallback_title: Optional[str] = None,
 ) -> None:
+    job_id = handle.id
+
     def on_progress(processed: int, total: int) -> None:
         with _lock:
             job = _jobs.get(job_id)
             if job is not None:
                 job.processed = processed
                 job.total = total
+        handle.progress("analyzing", (processed / total * 100.0) if total else None)
 
     try:
         proposals = upload_prep.preview_upload(
             local_paths, profile=profile, title_override=title_override, season_pack=season_pack,
-            on_progress=on_progress, cancel_event=cancel_event,
+            on_progress=on_progress, cancel_event=handle.cancel_event,
             tmdb_id=tmdb_id, media_type=media_type, fallback_title=fallback_title,
         )
+        serialized = [_serialize_proposal(p) for p in proposals]
+        # Registre d'abord : un lecteur qui voit l'etat metier terminal
+        # retrouve deja la tache terminee.
+        handle.done({"proposals_count": len(serialized)})
         with _lock:
             job = _jobs[job_id]
             job.state = UploadPreviewJobState.DONE
-            job.result = [_serialize_proposal(p) for p in proposals]
+            job.result = serialized
             job.finished_at = time.time()
     except OperationCancelled:
+        handle.cancelled()
         with _lock:
             job = _jobs[job_id]
             job.state = UploadPreviewJobState.CANCELLED
             job.finished_at = time.time()
     except Exception as exc:  # noqa: BLE001 -- toute erreur -> etat "error", jamais un thread qui meurt en silence
+        handle.fail(str(exc))
         with _lock:
             job = _jobs[job_id]
             job.state = UploadPreviewJobState.ERROR
@@ -136,7 +163,33 @@ def _serialize(job: UploadPreviewJobProgress) -> dict[str, Any]:
     }
 
 
+def _sync_with_registry(job_id: str) -> None:
+    """Reflete une fin decidee par le registre sans que la cible ait tourne
+    (demarrage en echec) : sinon le job resterait `analyzing` pour toujours.
+    Sans effet si l'etat est deja terminal."""
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is None or job.state in _TERMINAL_STATES:
+            return
+    snapshot = task_manager.get(job_id)
+    if snapshot is None or snapshot["state"] not in (
+        task_manager.CANCELLED, task_manager.ERROR,
+        task_manager.INTERRUPTED, task_manager.MISMATCH,
+    ):
+        return
+    with _lock:
+        if job.state in _TERMINAL_STATES:
+            return
+        if snapshot["state"] == task_manager.CANCELLED:
+            job.state = UploadPreviewJobState.CANCELLED
+        else:
+            job.state = UploadPreviewJobState.ERROR
+            job.error = snapshot["error"]
+        job.finished_at = snapshot["finished_at"] or time.time()
+
+
 def status(job_id: str) -> Optional[dict[str, Any]]:
+    _sync_with_registry(job_id)
     with _lock:
         job = _jobs.get(job_id)
         return _serialize(job) if job is not None else None
@@ -147,9 +200,9 @@ def cancel(job_id: str) -> bool:
     inconnu OU deja dans un etat terminal. Prend effet ENTRE deux
     fichiers seulement -- jamais au milieu de l'extraction d'un fichier
     en cours (voir upload_prep.preview_upload)."""
+    _sync_with_registry(job_id)
     with _lock:
         job = _jobs.get(job_id)
         if job is None or job.state in _TERMINAL_STATES:
             return False
-        _cancel_events[job_id].set()
-        return True
+    return task_manager.cancel(job_id)

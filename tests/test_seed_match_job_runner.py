@@ -8,9 +8,9 @@ import time
 
 import pytest
 
-from nfogen import seed_match_job_runner
+from nfogen import seed_match_job_runner, task_manager, tracker_pacer
 from nfogen.qbittorrent_client import QBittorrentError
-from nfogen.torznab_client import TorznabError
+from nfogen.torznab_client import TorznabClient, TorznabError
 
 
 @pytest.fixture(autouse=True)
@@ -179,3 +179,102 @@ def test_status_of_unknown_job_is_none():
 
 def test_cancel_unknown_job_returns_false():
     assert seed_match_job_runner.cancel("does-not-exist") is False
+
+
+# --------------------------------------------------------------------------- #
+# Registre des taches (task_manager)
+# --------------------------------------------------------------------------- #
+def _wait_registry_terminal(task_id: str, timeout: float = 5.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while True:
+        snap = task_manager.get(task_id)
+        if snap is not None and snap["state"] in task_manager.TERMINAL:
+            return snap
+        if time.monotonic() > deadline:
+            raise TimeoutError("la tâche du registre ne s'est jamais terminée")
+        time.sleep(0.01)
+
+class _BoomThread:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def start(self):
+        raise RuntimeError("plus de threads")
+
+
+def test_seed_match_mismatch_is_terminal_in_registry(monkeypatch):
+    monkeypatch.setattr("nfogen.seed_match_job_runner.torf.Torrent.read", staticmethod(_fake_torf_read))
+    monkeypatch.setattr("nfogen.seed_match_job_runner._POLL_INTERVAL_SECONDS", 0.01)
+    qb = FakeQBittorrent([{"hash": "abc123", "progress": 0.5, "state": "pausedUP"}])
+
+    job_id = seed_match_job_runner.start(FakeTracker(), qb, "guid-1", "/staging/Movie", "Movie.2020-TEAM")
+    snap = _wait_registry_terminal(job_id)
+
+    assert snap["id"] == job_id
+    assert snap["kind"] == "seed_match"
+    assert snap["title"] == "Movie.2020-TEAM"
+    assert snap["state"] == task_manager.MISMATCH
+    assert snap["result"]["warning"]
+    assert seed_match_job_runner.status(job_id)["state"] == "mismatch"
+
+
+def test_seed_match_done_is_done_in_registry(monkeypatch):
+    monkeypatch.setattr("nfogen.seed_match_job_runner.torf.Torrent.read", staticmethod(_fake_torf_read))
+    monkeypatch.setattr("nfogen.seed_match_job_runner._POLL_INTERVAL_SECONDS", 0.01)
+    qb = FakeQBittorrent([{"hash": "abc123", "progress": 1.0, "state": "pausedUP"}])
+
+    job_id = seed_match_job_runner.start(FakeTracker(), qb, "guid-1", "/staging/Movie", "Movie.2020-TEAM")
+    snap = _wait_registry_terminal(job_id)
+
+    assert snap["state"] == "done"
+    assert snap["result"] == {"warning": None}
+
+
+def test_seed_match_error_is_error_in_registry():
+    class FailingTracker:
+        def download(self, guid):
+            raise TorznabError("panne réseau")
+
+    job_id = seed_match_job_runner.start(
+        FailingTracker(), FakeQBittorrent([]), "guid-1", "/staging/Movie", "Movie.2020-TEAM",
+    )
+    snap = _wait_registry_terminal(job_id)
+    assert snap["state"] == "error"
+    assert "panne réseau" in snap["error"]
+
+
+def test_seed_match_cancel_during_pacer_wait_ends_cancelled():
+    """Le client recoit l'Event de la tache : une attente du regulateur
+    (tracker en pause) est interrompue par l'annulation du registre."""
+    pacer = tracker_pacer.for_profile("c411-seedtest", 0.0)
+    pacer.report("rate_limited", 3600.0)  # tracker en pause pour une heure
+
+    class _Http:
+        def get(self, *args, **kwargs):  # ne doit jamais etre atteint
+            raise AssertionError("requete envoyee malgre la pause")
+
+    client = TorznabClient("cle-test", http_client=_Http(), pacer=pacer)
+    assert client.cancel_event is None
+
+    job_id = seed_match_job_runner.start(
+        client, FakeQBittorrent([]), "guid-1", "/staging/Movie", "Movie.2020-TEAM",
+    )
+    time.sleep(0.2)  # laisse la tache entrer dans l'attente du regulateur
+    assert task_manager.cancel(job_id) is True
+    started = time.monotonic()
+    status = _wait_until_terminal(job_id, timeout=3.0)
+
+    assert time.monotonic() - started < 1.5
+    assert status["state"] == "cancelled"
+    assert _wait_registry_terminal(job_id)["state"] == "cancelled"
+    assert client.cancel_event is not None
+
+
+def test_seed_match_registry_start_failure_is_mirrored(monkeypatch):
+    monkeypatch.setattr(task_manager.threading, "Thread", _BoomThread)
+    job_id = seed_match_job_runner.start(FakeTracker(), FakeQBittorrent([]), "g", "/s", "R")
+    monkeypatch.undo()
+
+    status = seed_match_job_runner.status(job_id)
+    assert status["state"] == "error"
+    assert seed_match_job_runner.cancel(job_id) is False

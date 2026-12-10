@@ -1,6 +1,13 @@
 """Execution en tache de fond du telechargement + verification d'une
 correspondance de seed (AUTOMATION.md, meme patron que integrity_job_runner.py (thread + job_id + polling,
 etat en memoire uniquement).
+
+Chaque job est une tache du registre task_manager (kind "seed_match", sans
+file) : job_id = id de la tache, `mismatch` metier = etat `mismatch` du
+registre. Choix pour l'annulation : le client Torznab recu a ete construit
+sans `cancel_event` (api.py) ; `_run` lui affecte
+`client.cancel_event = handle.cancel_event` avant tout usage, ce qui rend
+interruptible une attente du regulateur du tracker (OperationCancelled).
 """
 from __future__ import annotations
 
@@ -15,6 +22,8 @@ from typing import Any, Optional
 
 import torf
 
+from . import task_manager
+from .cancellation import OperationCancelled
 from .qbittorrent_client import QBittorrentClient, QBittorrentError
 from .torznab_client import TorznabClient, TorznabError
 
@@ -55,7 +64,6 @@ class SeedMatchJobProgress:
 
 _lock = threading.Lock()
 _jobs: dict[str, SeedMatchJobProgress] = {}
-_cancel_events: dict[str, threading.Event] = {}
 
 
 def start(
@@ -63,18 +71,19 @@ def start(
     guid: str, local_dir: str, release_name: str,
 ) -> str:
     job_id = uuid.uuid4().hex
-    cancel_event = threading.Event()
     job = SeedMatchJobProgress(job_id=job_id, state=SeedMatchJobState.DOWNLOADING)
     with _lock:
         _jobs[job_id] = job
-        _cancel_events[job_id] = cancel_event
 
-    thread = threading.Thread(
-        target=_run,
-        args=(job_id, tracker_client, qbittorrent_client, guid, local_dir, release_name, cancel_event),
-        daemon=True,
-    )
-    thread.start()
+    def target(handle: task_manager.TaskHandle) -> None:
+        _run(handle, tracker_client, qbittorrent_client, guid, local_dir, release_name)
+
+    try:
+        task_manager.submit("seed_match", release_name, target, task_id=job_id)
+    except Exception:
+        with _lock:
+            _jobs.pop(job_id, None)
+        raise
     return job_id
 
 
@@ -88,14 +97,35 @@ def _set_state(job_id: str, state: SeedMatchJobState, **fields: Any) -> None:
             setattr(job, key, value)
 
 
-def _run(
-    job_id: str, tracker_client: TorznabClient, qbittorrent_client: QBittorrentClient,
-    guid: str, local_dir: str, release_name: str, cancel_event: threading.Event,
+def _finish(
+    handle: task_manager.TaskHandle, state: SeedMatchJobState, *,
+    result: Optional[dict[str, Any]] = None, error: Optional[str] = None,
 ) -> None:
+    """Fin du job : registre d'abord, puis etat metier (un lecteur qui voit
+    l'etat metier terminal retrouve deja la tache terminee)."""
+    if state is SeedMatchJobState.CANCELLED:
+        handle.cancelled()
+    elif state is SeedMatchJobState.ERROR:
+        handle.fail(error or "Erreur.")
+    elif state is SeedMatchJobState.MISMATCH:
+        handle.finish(task_manager.MISMATCH, result)
+    else:
+        handle.done(result)
+    _set_state(handle.id, state, finished_at=time.time(), result=result, error=error)
+
+
+def _run(
+    handle: task_manager.TaskHandle, tracker_client: TorznabClient,
+    qbittorrent_client: QBittorrentClient, guid: str, local_dir: str, release_name: str,
+) -> None:
+    job_id = handle.id
+    cancel_event = handle.cancel_event
+    # Rend interruptible l'attente du regulateur du tracker (voir docstring).
+    tracker_client.cancel_event = cancel_event
     try:
         torrent_bytes = tracker_client.download(guid)
         if cancel_event.is_set():
-            _set_state(job_id, SeedMatchJobState.CANCELLED, finished_at=time.time())
+            _finish(handle, SeedMatchJobState.CANCELLED)
             return
 
         with tempfile.NamedTemporaryFile(suffix=".torrent", delete=False) as tmp:
@@ -108,11 +138,12 @@ def _run(
             torrent_bytes, local_dir, filename=f"{release_name}.torrent", paused=True, tags="NFOGEN",
         )
         _set_state(job_id, SeedMatchJobState.CHECKING)
+        handle.progress("checking", None)
 
         deadline = time.monotonic() + _CHECK_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
             if cancel_event.is_set():
-                _set_state(job_id, SeedMatchJobState.CANCELLED, finished_at=time.time())
+                _finish(handle, SeedMatchJobState.CANCELLED)
                 return
             entry = next(
                 (t for t in qbittorrent_client.list_torrents() if t.get("hash") == infohash), None,
@@ -122,15 +153,12 @@ def _run(
                 progress = entry.get("progress", 0.0)
                 if state in _VERIFIED_COMPLETE_STATES and progress == 1.0:
                     qbittorrent_client.resume(infohash)
-                    _set_state(
-                        job_id, SeedMatchJobState.DONE, finished_at=time.time(),
-                        result={"warning": None},
-                    )
+                    _finish(handle, SeedMatchJobState.DONE, result={"warning": None})
                     return
                 incomplete = state in _VERIFIED_COMPLETE_STATES and progress < 1.0
                 if state in _VERIFIED_MISMATCH_STATES or incomplete:
-                    _set_state(
-                        job_id, SeedMatchJobState.MISMATCH, finished_at=time.time(),
+                    _finish(
+                        handle, SeedMatchJobState.MISMATCH,
                         result={
                             "warning": "Le fichier téléchargé ne correspond pas exactement — "
                             "resté en pause dans qBittorrent, à vérifier/supprimer manuellement.",
@@ -139,14 +167,16 @@ def _run(
                     return
             time.sleep(_POLL_INTERVAL_SECONDS)
 
-        _set_state(
-            job_id, SeedMatchJobState.ERROR, finished_at=time.time(),
+        _finish(
+            handle, SeedMatchJobState.ERROR,
             error="Vérification qBittorrent trop longue — vérifie manuellement dans son interface.",
         )
+    except OperationCancelled:
+        _finish(handle, SeedMatchJobState.CANCELLED)
     except (TorznabError, QBittorrentError) as exc:
-        _set_state(job_id, SeedMatchJobState.ERROR, finished_at=time.time(), error=str(exc))
+        _finish(handle, SeedMatchJobState.ERROR, error=str(exc))
     except Exception as exc:  # noqa: BLE001 -- toute erreur -> etat "error", jamais un thread qui meurt en silence
-        _set_state(job_id, SeedMatchJobState.ERROR, finished_at=time.time(), error=str(exc))
+        _finish(handle, SeedMatchJobState.ERROR, error=str(exc))
 
 
 def _serialize(job: SeedMatchJobProgress) -> dict[str, Any]:
@@ -157,16 +187,45 @@ def _serialize(job: SeedMatchJobProgress) -> dict[str, Any]:
     }
 
 
+def _sync_with_registry(job_id: str) -> None:
+    """Reflete une fin decidee par le registre sans que la cible ait tourne
+    (demarrage en echec) : sinon le job resterait non terminal pour
+    toujours. Sans effet si l'etat est deja terminal."""
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is None or job.state in _TERMINAL_STATES:
+            return
+    snapshot = task_manager.get(job_id)
+    if snapshot is None or snapshot["state"] not in (
+        task_manager.CANCELLED, task_manager.ERROR,
+        task_manager.INTERRUPTED, task_manager.MISMATCH,
+    ):
+        return
+    with _lock:
+        if job.state in _TERMINAL_STATES:
+            return
+        if snapshot["state"] == task_manager.CANCELLED:
+            job.state = SeedMatchJobState.CANCELLED
+        elif snapshot["state"] == task_manager.MISMATCH:
+            job.state = SeedMatchJobState.MISMATCH
+            job.result = snapshot["result"]
+        else:
+            job.state = SeedMatchJobState.ERROR
+            job.error = snapshot["error"]
+        job.finished_at = snapshot["finished_at"] or time.time()
+
+
 def status(job_id: str) -> Optional[dict[str, Any]]:
+    _sync_with_registry(job_id)
     with _lock:
         job = _jobs.get(job_id)
         return _serialize(job) if job is not None else None
 
 
 def cancel(job_id: str) -> bool:
+    _sync_with_registry(job_id)
     with _lock:
         job = _jobs.get(job_id)
         if job is None or job.state in _TERMINAL_STATES:
             return False
-        _cancel_events[job_id].set()
-        return True
+    return task_manager.cancel(job_id)

@@ -14,7 +14,7 @@ from typing import Optional
 
 import pytest
 
-from nfogen import gapscan_runner
+from nfogen import gapscan_runner, task_manager
 from nfogen.gapscan import GapResult, GapStatus, ReleaseQuality
 from nfogen.radarr_client import RadarrMovieFile
 from nfogen.sonarr_client import SonarrSeasonFile
@@ -542,3 +542,80 @@ def test_results_genre_filter_uses_the_given_profile(monkeypatch):
 
     assert len(gapscan_runner.results(genre_filter="anime", profile="other")) == 1
     assert gapscan_runner.results(genre_filter="anime", profile="c411") == []
+
+
+# --------------------------------------------------------------------------- #
+# Registre des taches (task_manager)
+# --------------------------------------------------------------------------- #
+def _wait_registry_terminal(task_id: str, timeout: float = 5.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while True:
+        snap = task_manager.get(task_id)
+        if snap is not None and snap["state"] in task_manager.TERMINAL:
+            return snap
+        if time.monotonic() > deadline:
+            raise TimeoutError("la tâche du registre ne s'est jamais terminée")
+        time.sleep(0.01)
+
+
+def test_gapscan_status_has_task_id_and_registry_summary():
+    assert gapscan_runner.status()["task_id"] is None
+
+    gate = threading.Event()
+    c411 = FakeC411(movie_results=[])
+    radarr = FakeRadarr(movies=[_movie()], gate=gate)
+    assert gapscan_runner.start(c411, radarr=radarr, only="movies") is True
+
+    task_id = gapscan_runner.status()["task_id"]
+    assert task_id
+    running = task_manager.get(task_id)
+    assert running["kind"] == "gapscan"
+    assert running["title"] == "Scan films"
+    assert running["state"] == "running"
+
+    gate.set()
+    _wait_until_not_running()
+    snap = _wait_registry_terminal(task_id)
+
+    assert snap["state"] == "done"
+    assert snap["result"] == {"processed": 1, "total": 1, "missing": 1, "errors": 0}
+    assert gapscan_runner.status()["task_id"] == task_id
+
+
+def test_gapscan_titles_follow_the_scan_scope():
+    cases = [
+        ({"only": "series"}, "Scan séries"),
+        ({"selection": {("movie", "x")}}, "Scan sélection"),
+        ({}, "Scan complet"),
+    ]
+    for kwargs, title in cases:
+        gate = threading.Event()
+        gapscan_runner.start(FakeC411(), radarr=FakeRadarr(movies=[], gate=gate), **kwargs)
+        assert task_manager.get(gapscan_runner.status()["task_id"])["title"] == title
+        gate.set()
+        _wait_until_not_running()
+
+
+def test_gapscan_error_is_error_in_registry():
+    class BrokenRadarr:
+        def list_movie_files(self):
+            raise RuntimeError("Radarr injoignable")
+
+        def close(self):
+            pass
+
+    gapscan_runner.start(FakeC411(), radarr=BrokenRadarr())
+    _wait_until_not_running()
+    snap = _wait_registry_terminal(gapscan_runner.status()["task_id"])
+    assert snap["state"] == "error"
+    assert "Radarr injoignable" in snap["error"]
+
+
+def test_gapscan_refused_second_scan_creates_no_task():
+    gate = threading.Event()
+    gapscan_runner.start(FakeC411(), radarr=FakeRadarr(movies=[_movie()], gate=gate))
+    before = len(task_manager.list_tasks()["active"])
+    assert gapscan_runner.start(FakeC411(), radarr=FakeRadarr(movies=[])) is False
+    assert len(task_manager.list_tasks()["active"]) == before
+    gate.set()
+    _wait_until_not_running()

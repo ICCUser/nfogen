@@ -21,7 +21,9 @@ import time
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from . import gapscan_config_store, gapscan_library, gapscan_runner, library_inventory_store
+from . import (
+    gapscan_config_store, gapscan_library, gapscan_runner, library_inventory_store, task_manager,
+)
 from .gapscan_library import LibraryItem
 from .radarr_client import RadarrClient, RadarrError
 from .sonarr_client import SonarrClient, SonarrError
@@ -85,23 +87,29 @@ def sync_now(radarr: Optional[Any] = None, sonarr: Optional[Any] = None) -> Opti
                 return None
             sonarr = SonarrClient(*sonarr_config) if sonarr_config else None
             radarr = RadarrClient(*radarr_config) if radarr_config else None
-        try:
-            items = gapscan_library.list_library(
-                radarr=radarr, sonarr=sonarr,
-                previous_results=gapscan_runner.results(), profile=_PROFILE,
-            )
-        finally:
-            if owns_clients:
-                if sonarr is not None:
-                    sonarr.close()
-                if radarr is not None:
-                    radarr.close()
+        # Le travail effectif (et lui seul) est une tache du registre : une
+        # synchro refusee ci-dessus (deja en cours, rien de configure) n'en
+        # cree pas. Une erreur Radarr/Sonarr la termine en `error` avec son
+        # message, puis est relancee vers le `except` ci-dessous.
+        with task_manager.track("library_sync", "Synchro Bibliothèque") as handle:
+            try:
+                items = gapscan_library.list_library(
+                    radarr=radarr, sonarr=sonarr,
+                    previous_results=gapscan_runner.results(), profile=_PROFILE,
+                )
+            finally:
+                if owns_clients:
+                    if sonarr is not None:
+                        sonarr.close()
+                    if radarr is not None:
+                        radarr.close()
+            library_inventory_store.save(items, _state.last_attempt_at)
+            handle.done({"items": len(items)})
     except (RadarrError, SonarrError) as exc:
         _state.last_attempt_error = str(exc)
         logger.warning("library_sync_runner: synchro echouee : %s", exc)
         return None
     else:
-        library_inventory_store.save(items, _state.last_attempt_at)
         _state.last_attempt_error = None
         logger.info("library_sync_runner: synchro reussie (%d items)", len(items))
         return items

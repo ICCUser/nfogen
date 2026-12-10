@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from nfogen import library_inventory_store, library_sync_runner
+from nfogen import library_inventory_store, library_sync_runner, task_manager
 from nfogen.gapscan_library import LibraryItem
 from nfogen.quality import ReleaseQuality
 from nfogen.radarr_client import RadarrError, RadarrMovieFile
@@ -136,3 +136,54 @@ def test_start_is_idempotent_while_already_running(monkeypatch):
     library_sync_runner.stop()
 
     assert len(calls) == 1
+
+
+# --------------------------------------------------------------------------- #
+# Registre des taches (task_manager)
+# --------------------------------------------------------------------------- #
+def _sync_tasks() -> list[dict]:
+    listing = task_manager.list_tasks()
+    return [t for bucket in listing.values() for t in bucket if t["kind"] == "library_sync"]
+
+
+def test_library_sync_records_task_on_success_and_error(monkeypatch):
+    monkeypatch.setenv("NFOGEN_RADARR_URL", "http://radarr.local")
+    monkeypatch.setenv("NFOGEN_RADARR_API_KEY", "y")
+
+    monkeypatch.setattr(library_sync_runner, "RadarrClient", _FakeRadarr)
+    assert library_sync_runner.sync_now() is not None
+    tasks = _sync_tasks()
+    assert len(tasks) == 1
+    assert tasks[0]["title"] == "Synchro Bibliothèque"
+    assert tasks[0]["state"] == "done"
+    assert tasks[0]["result"] == {"items": 1}
+
+    monkeypatch.setattr(library_sync_runner, "RadarrClient", _FailingRadarr)
+    assert library_sync_runner.sync_now() is None
+    errors = [t for t in _sync_tasks() if t["state"] == "error"]
+    assert len(errors) == 1
+    assert errors[0]["error"] == "Radarr injoignable"
+    assert library_sync_runner.last_attempt().last_attempt_error == "Radarr injoignable"
+
+
+def test_library_sync_already_running_creates_no_task(monkeypatch):
+    monkeypatch.setenv("NFOGEN_RADARR_URL", "http://radarr.local")
+    monkeypatch.setenv("NFOGEN_RADARR_API_KEY", "y")
+    monkeypatch.setattr(library_sync_runner, "RadarrClient", _GatedRadarr)
+    _GatedRadarr.gate = threading.Event()
+
+    t = threading.Thread(target=library_sync_runner.sync_now)
+    t.start()
+    time.sleep(0.1)
+    assert len(_sync_tasks()) == 1  # la synchro en cours est bien visible
+
+    assert library_sync_runner.sync_now() is None
+    assert len(_sync_tasks()) == 1  # la refusee n'a rien cree
+
+    _GatedRadarr.gate.set()
+    t.join(timeout=5)
+
+
+def test_library_sync_without_instance_creates_no_task():
+    assert library_sync_runner.sync_now() is None
+    assert _sync_tasks() == []
