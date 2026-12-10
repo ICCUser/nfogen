@@ -14,9 +14,11 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 ### Ajouté
 
 - **Page « Tâches »** (`/taches`, entrée de la barre latérale avec un
-  compteur) : mise en scène, vérification d'intégrité, scan GapScan et
+  compteur) : prévisualisation, mise en scène, vérification d'intégrité,
+  correspondance seed, scan GapScan et
   synchronisation de la Bibliothèque y sont listés avec leur état
-  (en attente, en cours, terminée, en erreur, annulée, interrompue). Les
+  (en attente, en cours, terminée, erreur, annulée, interrompue, non
+  conforme). Les
   mises en scène et vérifications d'intégrité peuvent être annulées depuis
   la page ; GapScan et la synchro Bibliothèque sont visibles mais pas
   annulables d'ici. API : `GET /tasks` et `POST /tasks/{id}/cancel`
@@ -35,8 +37,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 - **Cadence C411 partagée et adaptative** : un seul régulateur de requêtes
   par profil de tracker, commun au scan, à l'envoi et aux brouillons. Il
-  garde l'intervalle de base d'avant (au moins 4 s pour c411 par défaut,
-  même surcharge par variable d'environnement), ralentit sur un 429 ou une
+  garde l'intervalle de base d'avant (4,5 s par défaut pour c411, ajustable par
+  `NFOGEN_C411_MIN_INTERVAL_SECONDS`), ralentit sur un 429 ou une
   erreur 5xx puis récupère progressivement. Une requête interactive
   (envoi, brouillon) qui n'obtient pas de créneau en 30 s reçoit un HTTP
   503 « tracker occupé ».

@@ -564,7 +564,7 @@ requise), ou par variables d'environnement en lecture seule sinon (voir [`.env.e
 **Tâches et cadence tracker (2.3.0)** — la page **Tâches** (`/taches`,
 compteur dans la barre latérale ; API `GET /tasks` et
 `POST /tasks/{id}/cancel`, protégées par le token) liste mises en scène,
-vérifications d'intégrité, scans GapScan et synchros de la Bibliothèque
+vérifications d'intégrité, prévisualisations, correspondances seed, scans GapScan et synchros de la Bibliothèque
 (ces deux derniers ne sont pas annulables depuis la page). Les tâches sont
 enregistrées dans `nfogen.db` (migration automatique) : une tâche en cours
 lors d'un redémarrage apparaît « interrompue » et n'est pas reprise ;
@@ -572,7 +572,7 @@ l'historique est purgé à 30 jours / 500 lignes. Mise en scène et
 vérification d'intégrité tournent chacune une à la fois, les autres
 restent « en attente ». Toutes les requêtes C411 passent par un
 régulateur partagé par profil de tracker : intervalle de base inchangé
-(au moins 4 s pour c411, même surcharge par variable d'environnement),
+(4,5 s par défaut pour c411, ajustable par `NFOGEN_C411_MIN_INTERVAL_SECONDS`),
 ralentissement sur 429/5xx puis récupération progressive ; un envoi ou un
 brouillon qui n'obtient pas de créneau en 30 s reçoit un HTTP 503
 « tracker occupé ». Les erreurs enregistrées sont débarrassées des clés API

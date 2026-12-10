@@ -187,14 +187,14 @@ déploiement non interactif (docker-compose, `.env` sans UI).
 en tâche de fond (`nfogen/gapscan_runner.py`, `threading.Thread`), un seul
 scan à la fois (409 sinon), résultats gardés en mémoire jusqu'au prochain
 scan (pas de re-scan à chaque chargement de page). Limitation de débit vers
-C411 : `NFOGEN_C411_MIN_INTERVAL_SECONDS` (0.5s par défaut, ajustable) —
-valeur prudente faute de limites documentées publiquement. Persistance sur
+C411 : `NFOGEN_C411_MIN_INTERVAL_SECONDS` (4,5 s par défaut, ajustable) —
+défaut choisi selon la limite confirmée par C411 (voir plus bas). Persistance sur
 disque et mode incrémental : voir "Persistance des résultats" plus bas.
 
 **Mise à jour 2.3.0** : cette cadence est désormais portée par un
 régulateur partagé par profil de tracker (scan, envoi, brouillons), qui
 ralentit sur 429/5xx et récupère progressivement ; l'intervalle de base et
-la variable `NFOGEN_C411_MIN_INTERVAL_SECONDS` restent inchangés. Les
+la variable `NFOGEN_C411_MIN_INTERVAL_SECONDS` (4,5 s par défaut) restent inchangés. Les
 scans apparaissent dans la page **Tâches** (`/taches`) sans y être
 annulables.
 
