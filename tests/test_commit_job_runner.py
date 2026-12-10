@@ -263,3 +263,156 @@ def test_list_jobs_includes_multiple_concurrent_and_finished_jobs(monkeypatch):
 
     ids = {j["job_id"] for j in commit_job_runner.list_jobs()}
     assert {job_id_1, job_id_2} <= ids
+
+
+# --------------------------------------------------------------------------- #
+# File d'attente "commit" du registre des taches (une mise en scene a la fois)
+# --------------------------------------------------------------------------- #
+def _wait_for_state(job_id: str, state: str, timeout: float = 5.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while True:
+        status = commit_job_runner.status(job_id)
+        if status is not None and status["state"] == state:
+            return status
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"la tâche n'a jamais atteint l'état {state}")
+        time.sleep(0.01)
+
+
+def test_second_commit_is_queued_until_first_finishes(monkeypatch):
+    _stub_resolve_staging_config(monkeypatch)
+    first_started = threading.Event()
+    gate = threading.Event()
+    calls: list[str] = []
+
+    def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):
+        calls.append(release_name)
+        if release_name == "A":
+            first_started.set()
+            gate.wait(timeout=5)
+        return CommitResult(release_name=release_name, staged_path="p", torrent_path="t", nfo_path="n")
+
+    monkeypatch.setattr("nfogen.commit_job_runner.upload_prep.commit_upload", fake_commit_upload)
+
+    id1 = commit_job_runner.start("A", FILES)
+    assert first_started.wait(timeout=5)
+    id2 = commit_job_runner.start("B", FILES)
+    assert commit_job_runner.status(id1)["state"] == "staging"
+    assert commit_job_runner.status(id2)["state"] == "queued"
+    assert calls == ["A"]
+
+    gate.set()
+    assert _wait_until_terminal(id1)["state"] == "done"
+    assert _wait_until_terminal(id2)["state"] == "done"
+    assert calls == ["A", "B"]
+
+
+def test_queued_commit_passes_through_staging_state(monkeypatch):
+    _stub_resolve_staging_config(monkeypatch)
+    first_started = threading.Event()
+    gate1 = threading.Event()
+    gate2 = threading.Event()
+
+    def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):
+        if release_name == "A":
+            first_started.set()
+            gate1.wait(timeout=5)
+        else:
+            gate2.wait(timeout=5)
+        return CommitResult(release_name=release_name, staged_path="p", torrent_path="t", nfo_path="n")
+
+    monkeypatch.setattr("nfogen.commit_job_runner.upload_prep.commit_upload", fake_commit_upload)
+
+    id1 = commit_job_runner.start("A", FILES)
+    assert first_started.wait(timeout=5)
+    id2 = commit_job_runner.start("B", FILES)
+    assert commit_job_runner.status(id2)["state"] == "queued"
+
+    gate1.set()
+    _wait_for_state(id2, "staging")
+    gate2.set()
+    assert _wait_until_terminal(id2)["state"] == "done"
+    assert _wait_until_terminal(id1)["state"] == "done"
+
+
+def test_cancel_queued_commit_never_runs(monkeypatch):
+    _stub_resolve_staging_config(monkeypatch)
+    first_started = threading.Event()
+    gate = threading.Event()
+    calls: list[str] = []
+
+    def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):
+        calls.append(release_name)
+        first_started.set()
+        gate.wait(timeout=5)
+        return CommitResult(release_name=release_name, staged_path="p", torrent_path="t", nfo_path="n")
+
+    monkeypatch.setattr("nfogen.commit_job_runner.upload_prep.commit_upload", fake_commit_upload)
+
+    id1 = commit_job_runner.start("A", FILES)
+    assert first_started.wait(timeout=5)
+    id2 = commit_job_runner.start("B", FILES)
+    assert commit_job_runner.status(id2)["state"] == "queued"
+
+    assert commit_job_runner.cancel(id2) is True
+    status2 = commit_job_runner.status(id2)
+    assert status2["state"] == "cancelled"
+    assert status2["finished_at"] is not None
+
+    gate.set()
+    assert _wait_until_terminal(id1)["state"] == "done"
+    time.sleep(0.1)
+    assert calls == ["A"]
+    assert commit_job_runner.status(id2)["state"] == "cancelled"
+
+
+def test_commit_task_visible_in_registry_with_summary(monkeypatch):
+    from nfogen import task_manager
+
+    _stub_resolve_staging_config(monkeypatch)
+
+    def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):
+        on_progress("generating_nfo", 40.0)
+        return CommitResult(release_name=release_name, staged_path="p", torrent_path="t", nfo_path="n")
+
+    monkeypatch.setattr("nfogen.commit_job_runner.upload_prep.commit_upload", fake_commit_upload)
+
+    job_id = commit_job_runner.start("Rel", FILES)
+    _wait_until_terminal(job_id)
+    deadline = time.monotonic() + 5
+    while task_manager.get(job_id)["state"] != "done":
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+    task = task_manager.get(job_id)
+    assert task["kind"] == "commit"
+    assert task["title"] == "Rel"
+    assert task["state"] == "done"
+    assert set(task["result"]) == {"release_name", "staged_path", "torrent_path", "nfo_path"}
+
+
+def test_registry_cancel_event_is_the_one_given_to_commit_upload(monkeypatch):
+    _stub_resolve_staging_config(monkeypatch)
+    started = threading.Event()
+    seen: dict = {}
+
+    def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):
+        seen["event"] = cancel_event
+        started.set()
+        while not cancel_event.is_set():
+            time.sleep(0.01)
+        raise OperationCancelled("annulé")
+
+    monkeypatch.setattr("nfogen.commit_job_runner.upload_prep.commit_upload", fake_commit_upload)
+
+    job_id = commit_job_runner.start("X", FILES)
+    assert started.wait(timeout=5)
+    from nfogen import task_manager
+
+    assert commit_job_runner.cancel(job_id) is True
+    assert seen["event"].is_set()
+    assert _wait_until_terminal(job_id)["state"] == "cancelled"
+    deadline = time.monotonic() + 5
+    while task_manager.get(job_id)["state"] != "cancelled":
+        assert time.monotonic() < deadline
+        time.sleep(0.01)

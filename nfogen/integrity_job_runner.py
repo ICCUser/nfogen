@@ -1,11 +1,13 @@
 """Execution en tache de fond de video_integrity.verify_staged_media()
 (AUTOMATION.md, sous-projet 7 -- verification approfondie) : meme patron
-que commit_job_runner.py (plusieurs taches en parallele, job_id par
-appel a start(), etat en memoire uniquement -- une tache interrompue par
+que commit_job_runner.py (job_id par appel a start() = id de la tache du
+registre task_manager, file "integrity" : une verification a la fois, les
+suivantes restent `queued` ; etat en memoire uniquement -- une tache interrompue par
 un redemarrage du serveur est simplement perdue).
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 import uuid
@@ -13,11 +15,12 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-from . import upload_prep, video_integrity
+from . import task_manager, upload_prep, video_integrity
 from .cancellation import OperationCancelled
 
 
 class IntegrityJobState(str, Enum):
+    QUEUED = "queued"
     VERIFYING = "verifying"
     DONE = "done"
     ERROR = "error"
@@ -40,7 +43,6 @@ class IntegrityJobProgress:
 
 _lock = threading.Lock()
 _jobs: dict[str, IntegrityJobProgress] = {}
-_cancel_events: dict[str, threading.Event] = {}
 
 
 def start(staged_path: str) -> str:
@@ -57,27 +59,51 @@ def start(staged_path: str) -> str:
         raise RuntimeError("ffmpeg/ffprobe requis pour la vérification — non trouvés sur le serveur nfogen.")
 
     job_id = uuid.uuid4().hex
-    cancel_event = threading.Event()
-    job = IntegrityJobProgress(job_id=job_id, state=IntegrityJobState.VERIFYING)
+    job = IntegrityJobProgress(job_id=job_id, state=IntegrityJobState.QUEUED)
     with _lock:
         _jobs[job_id] = job
-        _cancel_events[job_id] = cancel_event
 
-    thread = threading.Thread(target=_run, args=(job_id, staged_path, cancel_event), daemon=True)
-    thread.start()
+    def target(handle: task_manager.TaskHandle) -> None:
+        _run(handle, staged_path)
+
+    try:
+        task_manager.submit(
+            "integrity", os.path.basename(staged_path) or staged_path, target,
+            queue="integrity", task_id=job_id,
+        )
+    except Exception:
+        with _lock:
+            _jobs.pop(job_id, None)
+        raise
+    # Voir commit_job_runner.start() : etat metier visible des le retour.
+    snapshot = task_manager.get(job_id)
+    if snapshot is not None and snapshot["state"] != task_manager.QUEUED:
+        _mark_started(job_id)
     return job_id
 
 
-def _run(job_id: str, staged_path: str, cancel_event: threading.Event) -> None:
+def _mark_started(job_id: str) -> None:
+    """`QUEUED` -> `VERIFYING`, quand le registre demarre la tache."""
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is not None and job.state is IntegrityJobState.QUEUED:
+            job.state = IntegrityJobState.VERIFYING
+
+
+def _run(handle: task_manager.TaskHandle, staged_path: str) -> None:
+    job_id = handle.id
+    _mark_started(job_id)
+
     def on_progress(percent: float) -> None:
         with _lock:
             job = _jobs.get(job_id)
             if job is not None:
                 job.percent = percent
+        handle.progress(IntegrityJobState.VERIFYING.value, percent)
 
     try:
         report = video_integrity.verify_staged_media(
-            staged_path, on_progress=on_progress, cancel_event=cancel_event,
+            staged_path, on_progress=on_progress, cancel_event=handle.cancel_event,
         )
         with _lock:
             job = _jobs[job_id]
@@ -85,17 +111,23 @@ def _run(job_id: str, staged_path: str, cancel_event: threading.Event) -> None:
             job.percent = 100.0
             job.result = {"passed": report.passed, "errors": report.errors, "warnings": report.warnings}
             job.finished_at = time.time()
+        handle.done({
+            "passed": report.passed, "errors_count": len(report.errors),
+            "warnings_count": len(report.warnings),
+        })
     except OperationCancelled:
         with _lock:
             job = _jobs[job_id]
             job.state = IntegrityJobState.CANCELLED
             job.finished_at = time.time()
+        handle.cancelled()
     except Exception as exc:  # noqa: BLE001 -- toute erreur -> etat "error", jamais un thread qui meurt en silence
         with _lock:
             job = _jobs[job_id]
             job.state = IntegrityJobState.ERROR
             job.error = str(exc)
             job.finished_at = time.time()
+        handle.fail(str(exc))
 
 
 def _serialize(job: IntegrityJobProgress) -> dict[str, Any]:
@@ -113,11 +145,19 @@ def status(job_id: str) -> Optional[dict[str, Any]]:
 
 
 def cancel(job_id: str) -> bool:
-    """`True` si l'annulation a ete declenchee. `False` si `job_id`
-    inconnu OU deja dans un etat terminal."""
+    """`True` si l'annulation a ete declenchee (une tache encore `queued`
+    passe immediatement a `cancelled`). `False` si `job_id` inconnu OU deja
+    dans un etat terminal."""
     with _lock:
         job = _jobs.get(job_id)
         if job is None or job.state in _TERMINAL_STATES:
             return False
-        _cancel_events[job_id].set()
-        return True
+    if not task_manager.cancel(job_id):
+        return False
+    snapshot = task_manager.get(job_id)
+    if snapshot is not None and snapshot["state"] == task_manager.CANCELLED:
+        with _lock:
+            if job.state is IntegrityJobState.QUEUED:
+                job.state = IntegrityJobState.CANCELLED
+                job.finished_at = time.time()
+    return True

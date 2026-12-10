@@ -1,7 +1,8 @@
 """Execution en tache de fond de commit_upload() (AUTOMATION.md, sous-projet
-4c) : contrairement a gapscan_runner.py (un seul scan a la fois), plusieurs
-taches peuvent tourner en parallele -- un job_id par appel a start(). Etat
-en memoire uniquement (pas de persistance disque : une tache interrompue
+4c) : un job_id par appel a start() (= id de la tache du registre
+task_manager, file "commit" : une mise en scene a la fois, les suivantes
+restent `queued` jusqu'a leur tour). Etat du runner en memoire uniquement
+(pas de persistance disque : une tache interrompue
 par un redemarrage du serveur est simplement perdue, comme un scan GapScan
 en cours -- voir la spec, "Non-objectifs").
 """
@@ -14,11 +15,12 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-from . import upload_history_store, upload_prep
+from . import task_manager, upload_history_store, upload_prep
 from .cancellation import OperationCancelled
 
 
 class JobState(str, Enum):
+    QUEUED = "queued"
     STAGING = "staging"
     GENERATING_NFO = "generating_nfo"
     BUILDING_TORRENT = "building_torrent"
@@ -44,7 +46,6 @@ class JobProgress:
 
 _lock = threading.Lock()
 _jobs: dict[str, JobProgress] = {}
-_cancel_events: dict[str, threading.Event] = {}
 
 
 def start(
@@ -70,45 +71,66 @@ def start(
     upload_prep.resolve_staging_config(profile)
 
     job_id = uuid.uuid4().hex
-    cancel_event = threading.Event()
-    job = JobProgress(job_id=job_id, release_name=release_name, state=JobState.STAGING)
+    job = JobProgress(job_id=job_id, release_name=release_name, state=JobState.QUEUED)
     with _lock:
         _jobs[job_id] = job
-        _cancel_events[job_id] = cancel_event
 
-    thread = threading.Thread(
-        target=_run,
-        args=(
-            job_id, release_name, files, profile, cancel_event,
+    def target(handle: task_manager.TaskHandle) -> None:
+        _run(
+            handle, release_name, files, profile,
             media_type, radarr_movie_id, sonarr_series_id, season_number,
-        ),
-        daemon=True,
-    )
-    thread.start()
+        )
+
+    try:
+        task_manager.submit(
+            "commit", release_name, target, queue="commit", task_id=job_id,
+        )
+    except Exception:
+        with _lock:
+            _jobs.pop(job_id, None)
+        raise
+    # Le registre marque la tache `running` avant de rendre la main quand la
+    # file est libre : l'etat metier correspondant est visible tout de suite,
+    # sans attendre que le thread ait demarre.
+    snapshot = task_manager.get(job_id)
+    if snapshot is not None and snapshot["state"] != task_manager.QUEUED:
+        _mark_started(job_id)
     return job_id
 
 
+def _mark_started(job_id: str) -> None:
+    """`QUEUED` -> premier etat metier, quand le registre demarre la tache."""
+    with _lock:
+        job = _jobs.get(job_id)
+        if job is not None and job.state is JobState.QUEUED:
+            job.state = JobState.STAGING
+
+
 def _run(
-    job_id: str,
+    handle: task_manager.TaskHandle,
     release_name: str,
     files: list[upload_prep.ProposedFile],
     profile: str,
-    cancel_event: threading.Event,
     media_type: str,
     radarr_movie_id: Optional[int],
     sonarr_series_id: Optional[int],
     season_number: Optional[int],
 ) -> None:
+    job_id = handle.id
+    _mark_started(job_id)
+
     def on_progress(step: str, percent: float) -> None:
         with _lock:
             job = _jobs.get(job_id)
             if job is not None:
                 job.state = JobState(step)
                 job.percent = percent
+        handle.progress(step, percent)
 
     try:
         result = upload_prep.commit_upload(
-            release_name, files, profile, on_progress=on_progress, cancel_event=cancel_event,
+            release_name, files, profile, on_progress=on_progress,
+            cancel_event=handle.cancel_event,
             media_type=media_type, radarr_movie_id=radarr_movie_id,
             sonarr_series_id=sonarr_series_id, season_number=season_number,
         )
@@ -123,26 +145,30 @@ def _run(
             upload_history_store.record(
                 key, kind="committed", release_name=release_name, staged_path=result.staged_path
             )
+        summary = {
+            "release_name": result.release_name, "staged_path": result.staged_path,
+            "torrent_path": result.torrent_path, "nfo_path": result.nfo_path,
+        }
         with _lock:
             job = _jobs[job_id]
             job.state = JobState.DONE
             job.percent = 100.0
-            job.result = {
-                "release_name": result.release_name, "staged_path": result.staged_path,
-                "torrent_path": result.torrent_path, "nfo_path": result.nfo_path,
-            }
+            job.result = dict(summary)
             job.finished_at = time.time()
+        handle.done(summary)
     except OperationCancelled:
         with _lock:
             job = _jobs[job_id]
             job.state = JobState.CANCELLED
             job.finished_at = time.time()
+        handle.cancelled()
     except Exception as exc:  # noqa: BLE001 -- toute erreur -> etat "error", jamais un thread qui meurt en silence
         with _lock:
             job = _jobs[job_id]
             job.state = JobState.ERROR
             job.error = str(exc)
             job.finished_at = time.time()
+        handle.fail(str(exc))
 
 
 def _serialize(job: JobProgress) -> dict[str, Any]:
@@ -166,11 +192,20 @@ def list_jobs() -> list[dict[str, Any]]:
 
 def cancel(job_id: str) -> bool:
     """`True` si l'annulation a ete declenchee (la tache s'arretera
-    "bientot", pas instantanement). `False` si `job_id` inconnu OU deja
-    dans un etat terminal -- annuler une tache deja finie n'a pas de sens."""
+    "bientot", pas instantanement ; une tache encore `queued` passe
+    immediatement a `cancelled` et ne demarre jamais). `False` si `job_id`
+    inconnu OU deja dans un etat terminal -- annuler une tache deja finie
+    n'a pas de sens."""
     with _lock:
         job = _jobs.get(job_id)
         if job is None or job.state in _TERMINAL_STATES:
             return False
-        _cancel_events[job_id].set()
-        return True
+    if not task_manager.cancel(job_id):
+        return False
+    snapshot = task_manager.get(job_id)
+    if snapshot is not None and snapshot["state"] == task_manager.CANCELLED:
+        with _lock:
+            if job.state is JobState.QUEUED:
+                job.state = JobState.CANCELLED
+                job.finished_at = time.time()
+    return True

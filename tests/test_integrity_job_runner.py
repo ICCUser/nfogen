@@ -172,3 +172,86 @@ def test_start_rejects_a_staged_path_outside_staging_dir(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="dossier de mise en scène"):
         integrity_job_runner.start(str(tmp_path / "outside.mkv"))
+
+
+# --------------------------------------------------------------------------- #
+# File d'attente "integrity" du registre des taches (une verification a la fois)
+# --------------------------------------------------------------------------- #
+def test_integrity_queue_one_at_a_time(monkeypatch):
+    monkeypatch.setattr("nfogen.integrity_job_runner.video_integrity.has_ffmpeg", lambda: True)
+    first_started = threading.Event()
+    gate = threading.Event()
+    calls: list[str] = []
+
+    def fake_verify(staged_path, *, on_progress=None, cancel_event=None):
+        calls.append(staged_path)
+        if staged_path.endswith("a.mkv"):
+            first_started.set()
+            gate.wait(timeout=5)
+        return _Report(passed=True, errors=[], warnings=[])
+
+    monkeypatch.setattr("nfogen.integrity_job_runner.video_integrity.verify_staged_media", fake_verify)
+
+    id1 = integrity_job_runner.start("/staged/a.mkv")
+    assert first_started.wait(timeout=5)
+    id2 = integrity_job_runner.start("/staged/b.mkv")
+    assert integrity_job_runner.status(id1)["state"] == "verifying"
+    assert integrity_job_runner.status(id2)["state"] == "queued"
+    assert calls == ["/staged/a.mkv"]
+
+    gate.set()
+    assert _wait_until_terminal(id1)["state"] == "done"
+    assert _wait_until_terminal(id2)["state"] == "done"
+    assert calls == ["/staged/a.mkv", "/staged/b.mkv"]
+
+
+def test_cancel_queued_integrity_job_never_runs(monkeypatch):
+    monkeypatch.setattr("nfogen.integrity_job_runner.video_integrity.has_ffmpeg", lambda: True)
+    first_started = threading.Event()
+    gate = threading.Event()
+    calls: list[str] = []
+
+    def fake_verify(staged_path, *, on_progress=None, cancel_event=None):
+        calls.append(staged_path)
+        first_started.set()
+        gate.wait(timeout=5)
+        return _Report(passed=True, errors=[], warnings=[])
+
+    monkeypatch.setattr("nfogen.integrity_job_runner.video_integrity.verify_staged_media", fake_verify)
+
+    id1 = integrity_job_runner.start("/staged/a.mkv")
+    assert first_started.wait(timeout=5)
+    id2 = integrity_job_runner.start("/staged/b.mkv")
+
+    assert integrity_job_runner.cancel(id2) is True
+    status2 = integrity_job_runner.status(id2)
+    assert status2["state"] == "cancelled"
+    assert status2["finished_at"] is not None
+
+    gate.set()
+    _wait_until_terminal(id1)
+    time.sleep(0.1)
+    assert calls == ["/staged/a.mkv"]
+
+
+def test_integrity_task_visible_in_registry_with_summary(monkeypatch):
+    from nfogen import task_manager
+
+    monkeypatch.setattr("nfogen.integrity_job_runner.video_integrity.has_ffmpeg", lambda: True)
+
+    def fake_verify(staged_path, *, on_progress=None, cancel_event=None):
+        return _Report(passed=False, errors=["a", "b"], warnings=["w"])
+
+    monkeypatch.setattr("nfogen.integrity_job_runner.video_integrity.verify_staged_media", fake_verify)
+
+    job_id = integrity_job_runner.start("/staged/Release.Name/movie.mkv")
+    _wait_until_terminal(job_id)
+    deadline = time.monotonic() + 5
+    while task_manager.get(job_id)["state"] != "done":
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+    task = task_manager.get(job_id)
+    assert task["kind"] == "integrity"
+    assert task["title"] == "movie.mkv"
+    assert task["result"] == {"passed": False, "errors_count": 2, "warnings_count": 1}
