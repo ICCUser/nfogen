@@ -54,6 +54,12 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   `*_FILE` sont toujours dans l'environnement), puis redémarrer. Les
   données enregistrées après la mise à jour vivent uniquement dans
   `nfogen.db` et ne sont pas reportées dans les fichiers JSON.
+- Avant de remonter en 2.2.0 après un retour arrière, déplacer `nfogen.db`
+  (ainsi que `nfogen.db-wal` et `nfogen.db-shm`) : l'import s'exécute alors
+  de nouveau avec les données écrites sous 2.1.x. Sinon la base, déjà
+  remplie, fait ignorer les fichiers JSON (une ligne de journal le signale).
+- Un import qui a échoué (fichier verrouillé, par exemple) n'est retenté
+  qu'au redémarrage suivant.
 
 ## [2.1.0] - 2026-09-09
 

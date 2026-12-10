@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import asdict
 from pathlib import Path
 
@@ -215,7 +216,11 @@ def test_import_runs_once_even_if_rename_failed(tmp_path, monkeypatch, caplog):
     def _fail_rename(self, target):
         raise OSError("rename refuse")
 
+    def _fail_link(src, dst):
+        raise OSError("link refuse")
+
     monkeypatch.setattr(Path, "rename", _fail_rename)
+    monkeypatch.setattr(os, "link", _fail_link)
     caplog.set_level(logging.WARNING, logger="nfogen.legacy_import")
     _restart()
 
@@ -223,7 +228,7 @@ def test_import_runs_once_even_if_rename_failed(tmp_path, monkeypatch, caplog):
         assert path.is_file()  # renommage en echec : fichier toujours la
     assert db.get_meta("import.gapscan_results") is not None
     assert gapscan_results_store.load()[0] == [_result()]
-    assert "rename refuse" not in caplog.text
+    assert "rename refuse" not in caplog.text and "link refuse" not in caplog.text
 
     # On vide la base : sans marqueur, l'import recommencerait.
     conn = db.connect()
@@ -289,3 +294,30 @@ def test_import_log_never_contains_secrets(tmp_path, monkeypatch, caplog):
     assert bad.is_file()
     assert "gapscan_config" in caplog.text
     assert "SECRET" not in caplog.text
+
+
+def test_rename_never_overwrites_existing_backup(tmp_path, monkeypatch):
+    files = _legacy_files(tmp_path)
+    old_backup = _imported(files["config"])
+    old_backup.write_bytes(b"ANCIENNE SAUVEGARDE \x00\xff")
+    _set_env(monkeypatch, files)
+    _restart()
+
+    assert old_backup.read_bytes() == b"ANCIENNE SAUVEGARDE \x00\xff"
+    assert not files["config"].exists()
+    fresh = files["config"].with_name(files["config"].name + ".imported.1")
+    assert fresh.is_file()
+    assert json.loads(fresh.read_text(encoding="utf-8")) == _CONFIG_DOC
+
+
+def test_skipped_import_is_logged_when_db_already_has_data(tmp_path, monkeypatch, caplog):
+    gapscan_config_store.write(sonarr_url="http://current", sonarr_api_key="CURRENT")
+    files = _legacy_files(tmp_path)
+    _set_env(monkeypatch, files)
+    caplog.set_level(logging.INFO, logger="nfogen.legacy_import")
+    _restart()
+
+    lines = [r.getMessage() for r in caplog.records if "gapscan_config" in r.getMessage()]
+    assert len(lines) == 1
+    assert "laisse en place" in lines[0]
+    assert "CURRENT" not in caplog.text and "SECRET" not in caplog.text

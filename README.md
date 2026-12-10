@@ -59,8 +59,11 @@ GapScan, résultats du dernier scan, inventaire de la Bibliothèque,
 historique d'upload) et son dossier `staging/` dans `NFOGEN_DATA_DIR`
 (`/var/lib/nfogen` avec `install.sh` ; par défaut `~/.local/share/nfogen`
 sous Linux, `%LOCALAPPDATA%\nfogen` sous Windows). **Sauvegardez
-`nfogen.db` avant une mise à jour** (`sudo cp /var/lib/nfogen/nfogen.db
-/var/lib/nfogen/nfogen.db.bak`, service arrêté de préférence). Les profils
+`nfogen.db` avant une mise à jour** (arrêtez d'abord le service avec `sudo systemctl stop nfogen`, puis
+`sudo cp /var/lib/nfogen/nfogen.db /var/lib/nfogen/nfogen.db.bak` ; service
+en marche, utilisez plutôt `sqlite3 /var/lib/nfogen/nfogen.db ".backup
+/var/lib/nfogen/nfogen.db.bak"`. Une copie manuelle doit emporter aussi les
+fichiers `nfogen.db-wal` et `nfogen.db-shm`). Les profils
 et les comptes nommés restent des fichiers, hors de la base. Au premier
 démarrage après passage en 2.2.0, les anciens fichiers JSON
 (`NFOGEN_GAPSCAN_CONFIG_FILE`, `NFOGEN_GAPSCAN_RESULTS_FILE`,
@@ -140,7 +143,10 @@ docker run -d --name nfogen -p 8000:8000 `
   nfogen
 ```
 
-Sauvegardez `nfogen.db` (dans ce volume) avant de mettre l'image à jour.
+Sauvegardez `nfogen.db` (dans ce volume) avant de mettre l'image à jour :
+arrêtez d'abord le conteneur avant de copier le fichier (avec ses
+`nfogen.db-wal` et `nfogen.db-shm`), ou utilisez
+`sqlite3 nfogen.db ".backup nfogen.db.bak"` conteneur en marche.
 
 L'image Docker n'installe que l'extra `api` (voir plus bas, section
 « Pipeline d'automatisation GapScan ») : le pipeline C411/Sonarr/Radarr n'y

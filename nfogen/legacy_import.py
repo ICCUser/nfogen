@@ -128,6 +128,28 @@ _STORES: list[tuple[
 ]
 
 
+def _rename_without_overwrite(path: Path) -> None:
+    """Renomme `path` en `<nom>.imported` (puis `.imported.1`, `.2`, ...) sans
+    jamais ecraser une sauvegarde existante. `os.link` echoue si la cible
+    existe ; repli sur verification + rename ou le lien n'est pas supporte."""
+    n = 0
+    while True:
+        suffix = ".imported" if n == 0 else f".imported.{n}"
+        target = path.with_name(path.name + suffix)
+        n += 1
+        try:
+            os.link(path, target)
+        except FileExistsError:
+            continue
+        except (OSError, NotImplementedError, AttributeError):
+            if target.exists():
+                continue
+            path.rename(target)
+            return
+        os.unlink(path)
+        return
+
+
 def _import_one(
     conn: sqlite3.Connection,
     name: str,
@@ -149,6 +171,11 @@ def _import_one(
     try:
         if _meta_present(conn, marker) or present(conn):
             conn.rollback()
+            logger.info(
+                "Import legacy %s : fichier laisse en place, la base contient "
+                "deja des donnees pour ce stockage",
+                name,
+            )
             return
         payload = json.loads(path.read_text(encoding="utf-8"))
         do_import(conn, payload)
@@ -160,7 +187,7 @@ def _import_one(
         raise
 
     try:
-        path.rename(path.with_name(path.name + ".imported"))
+        _rename_without_overwrite(path)
     except OSError as exc:
         logger.warning(
             "Import legacy %s : donnees importees, renommage du fichier impossible (%s)",
