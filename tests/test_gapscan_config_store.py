@@ -3,23 +3,23 @@
 Identifiants Sonarr/Radarr GLOBAUX (une seule bibliotheque media,
 independante du tracker cible) + identifiants de TRACKER namespaces par
 PROFIL (chaque profil garde les siens -- voir AUTOMATION.md, sous-projet
-4b), le tout en JSON sur disque, modifiable a chaud via PUT /gapscan/config.
-Repli sur les variables d'environnement historiques si le fichier n'est
-pas configure/vide.
+4b), le tout en JSON dans la base SQLite (app_config["gapscan"]),
+modifiable a chaud via PUT /gapscan/config. Repli sur les variables
+d'environnement historiques si rien n'est enregistre.
 """
 from __future__ import annotations
 
-import stat
-import sys
+import json
+import threading
 
 import pytest
 
+from nfogen import db
 from nfogen import gapscan_config_store as store
 
 
 @pytest.fixture(autouse=True)
-def _config_file(tmp_path, monkeypatch):
-    monkeypatch.setenv("NFOGEN_GAPSCAN_CONFIG_FILE", str(tmp_path / "gapscan_config.json"))
+def _config_file(monkeypatch):
     for key in (
         "NFOGEN_C411_API_KEY", "NFOGEN_C411_BASE_URL",
         "NFOGEN_SONARR_URL", "NFOGEN_SONARR_API_KEY",
@@ -75,11 +75,11 @@ def test_write_overwrites_existing_field():
 
 def test_never_exposes_secrets_in_status():
     store.write(
-        profile="c411", tracker_api_key="secret", sonarr_url="http://sonarr.local", sonarr_api_key="sk"
+        profile="c411", tracker_api_key="TRK-KEY-9", sonarr_url="http://sonarr.local", sonarr_api_key="SNR-KEY-9"
     )
     status = store.status("c411")
-    assert "secret" not in str(status)
-    assert "sk" not in str(status)
+    assert "TRK-KEY-9" not in str(status)
+    assert "SNR-KEY-9" not in str(status)
     assert status["tracker_configured"] is True
     assert status["sonarr_configured"] is True
     assert status["sonarr_url"] == "http://sonarr.local"
@@ -100,9 +100,17 @@ def test_env_var_fallback_never_applies_to_a_non_c411_profile(monkeypatch):
     assert store.effective_tracker("ygg") is None
 
 
-def test_falls_back_to_env_vars_when_file_empty(monkeypatch, tmp_path):
-    (tmp_path / "empty.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setenv("NFOGEN_GAPSCAN_CONFIG_FILE", str(tmp_path / "empty.json"))
+def test_env_fallback_still_works(monkeypatch):
+    monkeypatch.setenv("NFOGEN_C411_API_KEY", "from-env")
+    monkeypatch.setenv("NFOGEN_QBITTORRENT_URL", "http://from-env:8080")
+    monkeypatch.setenv("NFOGEN_QBITTORRENT_USERNAME", "admin")
+    monkeypatch.setenv("NFOGEN_QBITTORRENT_PASSWORD", "pw")
+    assert store.effective_tracker("c411") == ("from-env", "https://c411.org")
+    assert store.effective_qbittorrent() == ("http://from-env:8080", "admin", "pw", True)
+
+
+def test_falls_back_to_env_vars_when_stored_document_empty(monkeypatch):
+    _insert_document({})
     monkeypatch.setenv("NFOGEN_SONARR_URL", "http://from-env.local")
     monkeypatch.setenv("NFOGEN_SONARR_API_KEY", "from-env-key")
     assert store.effective_sonarr() == ("http://from-env.local", "from-env-key")
@@ -114,34 +122,111 @@ def test_stored_value_takes_precedence_over_env_var(monkeypatch):
     assert store.effective_tracker("c411") == ("from-file", "https://c411.org")
 
 
-def test_legacy_flat_c411_fields_still_read_when_no_namespaced_entry_exists(tmp_path):
+def _insert_document(doc):
+    """Insere directement le document (comme l'ancien fichier JSON) dans la base."""
+    conn = db.connect()
+    with conn:
+        store._put_document(conn, doc)
+
+
+def test_legacy_flat_c411_fields_still_read_when_no_namespaced_entry_exists():
     # Retrocompat sans script de migration (AUTOMATION.md, sous-projet 4b) :
     # un fichier ecrit par l'ANCIEN code (avant le namespacage par profil)
     # doit continuer a fonctionner tel quel.
-    config_path = tmp_path / "gapscan_config.json"
-    config_path.write_text(
-        '{"c411_api_key": "legacy-key", "c411_base_url": "https://c411.org", '
-        '"c411_announce_url": "https://c411.org/announce/LEGACY"}',
-        encoding="utf-8",
-    )
+    _insert_document({
+        "c411_api_key": "legacy-key", "c411_base_url": "https://c411.org",
+        "c411_announce_url": "https://c411.org/announce/LEGACY",
+    })
     assert store.effective_tracker("c411") == ("legacy-key", "https://c411.org")
     assert store.effective_tracker_announce_url("c411") == "https://c411.org/announce/LEGACY"
 
 
-def test_namespaced_entry_takes_precedence_over_legacy_flat_fields(tmp_path):
-    config_path = tmp_path / "gapscan_config.json"
-    config_path.write_text(
-        '{"c411_api_key": "legacy-key", "trackers": {"c411": {"api_key": "new-key", '
-        '"base_url": "https://c411.org"}}}',
-        encoding="utf-8",
-    )
+def test_namespaced_entry_takes_precedence_over_legacy_flat_fields():
+    _insert_document({
+        "c411_api_key": "legacy-key",
+        "trackers": {"c411": {"api_key": "new-key", "base_url": "https://c411.org"}},
+    })
     assert store.effective_tracker("c411") == ("new-key", "https://c411.org")
 
 
-def test_write_without_config_file_env_var_raises(monkeypatch):
-    monkeypatch.delenv("NFOGEN_GAPSCAN_CONFIG_FILE", raising=False)
-    with pytest.raises(store.GapscanConfigStoreError):
-        store.write(profile="c411", tracker_api_key="x")
+def _break_db(monkeypatch, tmp_path):
+    bogus = tmp_path / "not_a_dir"
+    bogus.write_text("x", encoding="utf-8")
+    monkeypatch.setenv("NFOGEN_DATA_DIR", str(bogus))
+    db.reset_for_tests()
+
+
+def test_write_raises_when_db_unusable(monkeypatch, tmp_path):
+    _break_db(monkeypatch, tmp_path)
+    with pytest.raises(store.GapscanConfigStoreError) as excinfo:
+        store.write(sonarr_url="http://sonarr.local", sonarr_api_key="very-secret")
+    message = str(excinfo.value)
+    assert "very-secret" not in message
+    assert "NFOGEN_GAPSCAN_CONFIG_FILE" not in message
+
+
+def test_reads_never_raise_when_db_unusable(monkeypatch, tmp_path):
+    _break_db(monkeypatch, tmp_path)
+    assert store.is_configured() is False
+    assert store.effective_sonarr() is None
+    assert store.effective_staging_dir() is None
+    assert store.status("c411")["tracker_configured"] is False
+
+
+def test_unparsable_stored_document_reads_as_empty():
+    conn = db.connect()
+    with conn:
+        conn.execute("INSERT INTO app_config(key, value) VALUES('gapscan', '{pas du json')")
+    assert store.effective_sonarr() is None
+    store.write(sonarr_url="http://sonarr.local", sonarr_api_key="sk")
+    assert store.effective_sonarr() == ("http://sonarr.local", "sk")
+
+
+def test_write_rolls_back_stray_open_transaction():
+    conn = db.connect()
+    conn.execute("BEGIN")
+    conn.execute("INSERT INTO meta(key, value) VALUES('stray', '1')")
+    store.write(sonarr_url="http://sonarr.local")
+    assert store.effective_sonarr_path_mappings() == {}
+    assert not conn.in_transaction
+
+
+def test_document_stored_as_json_under_gapscan_key():
+    store.write(profile="c411", tracker_api_key="secret", sonarr_url="http://sonarr.local")
+    row = db.connect().execute("SELECT value FROM app_config WHERE key = 'gapscan'").fetchone()
+    doc = json.loads(row[0])
+    assert doc["sonarr_url"] == "http://sonarr.local"
+    assert doc["trackers"]["c411"]["api_key"] == "secret"
+
+
+def test_write_is_atomic_under_concurrency():
+    errors = []
+
+    def worker(prefix):
+        try:
+            for i in range(50):
+                store.write(**{
+                    "sonarr_url": f"http://sonarr/{i}" if prefix == "a" else None,
+                    "radarr_url": f"http://radarr/{i}" if prefix == "b" else None,
+                    "tmdb_api_key": "tmdb" if prefix == "a" else None,
+                    "qbittorrent_username": "user" if prefix == "b" else None,
+                })
+        except Exception as exc:  # pragma: no cover
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(p,)) for p in ("a", "b")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    doc = json.loads(
+        db.connect().execute("SELECT value FROM app_config WHERE key = 'gapscan'").fetchone()[0]
+    )
+    assert doc["sonarr_url"] == "http://sonarr/49"
+    assert doc["radarr_url"] == "http://radarr/49"
+    assert doc["tmdb_api_key"] == "tmdb"
+    assert doc["qbittorrent_username"] == "user"
 
 
 def test_path_mappings_default_to_empty_dict():
@@ -191,8 +276,15 @@ def test_write_then_read_tracker_announce_url():
     assert store.effective_tracker_announce_url("c411") == "https://c411.org/announce/SECRET"
 
 
-def test_staging_dir_defaults_to_none():
-    assert store.effective_staging_dir() is None
+def test_staging_dir_defaults_to_data_dir():
+    expected = db.data_dir() / "staging"
+    assert store.effective_staging_dir() == str(expected)
+    assert expected.is_dir()
+
+
+def test_stored_staging_dir_wins():
+    store.write(staging_dir="/x")
+    assert store.effective_staging_dir() == "/x"
 
 
 def test_write_then_read_staging_dir():
@@ -243,15 +335,8 @@ def test_status_includes_staging_dir():
     assert store.status("c411")["staging_dir"] == "/data/staging"
 
 
-def test_status_staging_dir_none_by_default():
-    assert store.status("c411")["staging_dir"] is None
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="permissions POSIX non applicables sur Windows")
-def test_write_sets_restrictive_permissions(tmp_path):
-    store.write(profile="c411", tracker_api_key="secret")
-    mode = stat.S_IMODE((tmp_path / "gapscan_config.json").stat().st_mode)
-    assert mode == 0o600
+def test_status_staging_dir_defaults_to_data_dir():
+    assert store.status("c411")["staging_dir"] == str(db.data_dir() / "staging")
 
 
 # --------------------------------------------------------------------------- #

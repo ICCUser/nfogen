@@ -78,8 +78,8 @@ _ready_generation = -1
 _logged_generation = -1
 
 
-def data_dir() -> Path:
-    """Dossier de donnees (cree si absent)."""
+def data_dir_path() -> Path:
+    """Chemin du dossier de donnees, SANS le creer."""
     env = os.environ.get("NFOGEN_DATA_DIR")
     if env:
         path = Path(env)
@@ -90,6 +90,12 @@ def data_dir() -> Path:
         xdg = os.environ.get("XDG_DATA_HOME")
         base = xdg if xdg else str(Path.home() / ".local" / "share")
         path = Path(base) / "nfogen"
+    return path
+
+
+def data_dir() -> Path:
+    """Dossier de donnees (cree si absent)."""
+    path = data_dir_path()
     path.mkdir(parents=True, exist_ok=True)
     return path
 

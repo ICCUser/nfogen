@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from nfogen import api as api_module
+from nfogen import db
 from nfogen.gapscan_library import LibraryItem
 from nfogen.quality import ReleaseQuality
 from nfogen.radarr_client import RadarrError, RadarrMovieFile
@@ -1188,7 +1189,7 @@ def test_gapscan_config_reports_which_services_are_configured(reload_api):
         "radarr_path_mappings": {},
         "tracker_announce_url_configured": False,
         "tracker_backup_announce_url_configured": False,
-        "staging_dir": None,
+        "staging_dir": str(db.data_dir() / "staging"),
         "qbittorrent_configured": False,
         "qbittorrent_url": None,
         "qbittorrent_verify_ssl": True,
@@ -1218,7 +1219,6 @@ def test_gapscan_config_get_accepts_a_profile_query_param(reload_api):
 def test_gapscan_config_write_then_read_back(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
 
@@ -1238,7 +1238,6 @@ def test_gapscan_config_write_then_read_back(reload_api, tmp_path):
 def test_gapscan_config_write_uses_tracker_field_names(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
 
@@ -1254,7 +1253,6 @@ def test_gapscan_config_write_uses_tracker_field_names(reload_api, tmp_path):
 def test_gapscan_config_write_accepts_a_profile_field(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
 
@@ -1270,17 +1268,19 @@ def test_gapscan_config_write_accepts_a_profile_field(reload_api, tmp_path):
     assert client.get("/gapscan/config").json()["tracker_configured"] is False
 
 
-def test_gapscan_config_write_without_config_file_env_var_returns_400(reload_api):
-    mod = reload_api(NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=None)
+def test_gapscan_config_write_succeeds_without_any_config_variable(reload_api):
+    # La configuration vit dans la base SQLite : plus aucune variable
+    # d'environnement requise pour pouvoir enregistrer.
+    mod = reload_api(NFOGEN_API_TOKEN=None)
     client = TestClient(mod.app)
     resp = client.put("/gapscan/config", json={"tracker_api_key": "x"})
-    assert resp.status_code == 400
+    assert resp.status_code == 200
+    assert resp.json()["tracker_configured"] is True
 
 
 def test_gapscan_config_partial_write_preserves_other_fields(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
 
@@ -1295,7 +1295,6 @@ def test_gapscan_config_partial_write_preserves_other_fields(reload_api, tmp_pat
 def test_gapscan_config_write_then_read_back_path_mappings(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
 
@@ -1314,7 +1313,6 @@ def test_gapscan_config_write_then_read_back_path_mappings(reload_api, tmp_path)
 def test_gapscan_config_write_then_read_back_announce_url_and_staging_dir(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
 
@@ -1338,7 +1336,6 @@ def test_gapscan_config_write_then_read_back_announce_url_and_staging_dir(reload
 def test_gapscan_config_write_then_read_back_backup_announce_url(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
 
@@ -1356,7 +1353,7 @@ def test_gapscan_config_write_then_read_back_backup_announce_url(reload_api, tmp
 
 def test_gapscan_config_write_then_read_back_qbittorrent(reload_api, tmp_path):
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json")
+        NFOGEN_API_TOKEN=None
     )
     client = TestClient(mod.app)
 
@@ -1380,7 +1377,7 @@ def test_gapscan_config_write_qbittorrent_verify_ssl_false(reload_api, tmp_path)
     un WebUI qBittorrent en HTTPS local -- l'utilisateur peut assouplir
     la verification TLS pour SON instance."""
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json")
+        NFOGEN_API_TOKEN=None
     )
     client = TestClient(mod.app)
 
@@ -1532,9 +1529,11 @@ def test_prepare_upload_preview_title_override(reload_api, monkeypatch):
     assert status["result"][0]["release_name"].startswith("Un.Gars.Une.Fille.")
 
 
-def test_prepare_upload_commit_without_staging_dir_is_400(reload_api, tmp_path):
+def test_prepare_upload_commit_without_announce_url_is_400(reload_api, tmp_path):
+    # staging_dir a desormais un defaut (dossier de donnees) : c'est l'adresse
+    # d'annonce manquante qui bloque.
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json")
+        NFOGEN_API_TOKEN=None
     )
     client = TestClient(mod.app)
     resp = client.post(
@@ -1542,7 +1541,7 @@ def test_prepare_upload_commit_without_staging_dir_is_400(reload_api, tmp_path):
         json={"release_name": "X", "files": [{"source_path": "/x.mkv", "staged_name": "X.mkv"}]},
     )
     assert resp.status_code == 400
-    assert "scène" in resp.json()["detail"] or "scene" in resp.json()["detail"].lower()
+    assert "annonce" in resp.json()["detail"].lower()
 
 
 def test_prepare_upload_commit_real_flow(reload_api, tmp_path, monkeypatch):
@@ -1552,7 +1551,7 @@ def test_prepare_upload_commit_real_flow(reload_api, tmp_path, monkeypatch):
     source.write_bytes(b"contenu de test")
 
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json")
+        NFOGEN_API_TOKEN=None
     )
     monkeypatch.setattr(mod.upload_prep, "_validate_known_source_paths", lambda paths: None)
     client = TestClient(mod.app)
@@ -1627,7 +1626,7 @@ def test_prepare_upload_commit_400_for_a_staged_name_escaping_staging_dir(reload
     source.write_bytes(b"contenu")
 
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json")
+        NFOGEN_API_TOKEN=None
     )
     monkeypatch.setattr(mod.upload_prep, "_validate_known_source_paths", lambda paths: None)
     client = TestClient(mod.app)
@@ -1666,7 +1665,7 @@ def test_verify_integrity_400_for_a_staged_path_outside_staging_dir(reload_api, 
     staging_dir = tmp_path / "staging"
     staging_dir.mkdir()
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json")
+        NFOGEN_API_TOKEN=None
     )
     client = TestClient(mod.app)
     client.put(
@@ -1759,7 +1758,7 @@ def test_cancel_already_finished_job_is_409(reload_api, tmp_path):
     source.write_bytes(b"contenu")
 
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json")
+        NFOGEN_API_TOKEN=None
     )
     client = TestClient(mod.app)
     client.put(
@@ -2266,7 +2265,6 @@ def test_gapscan_run_passes_configured_path_mappings_to_the_runner(reload_api, m
     mod = reload_api(
         NFOGEN_API_TOKEN=None, NFOGEN_C411_API_KEY="x",
         NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
     client.put("/gapscan/config", json={"radarr_path_mappings": {"/data/movies": "/mnt/nas/movies"}})
@@ -2912,7 +2910,6 @@ def test_gapscan_run_returns_409_when_a_scan_is_already_running(reload_api, monk
 def test_gapscan_run_accepts_a_profile_query_param(reload_api, monkeypatch, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
         NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
     )
     client = TestClient(mod.app)
@@ -2981,7 +2978,6 @@ def test_gapscan_seed_queue_lists_pending_entries(reload_api, tmp_path):
 def test_gapscan_seed_queue_add_400_without_qbittorrent_configured(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
     resp = client.post(
@@ -3006,7 +3002,6 @@ def _configure_qbittorrent(client: TestClient) -> None:
 def test_gapscan_seed_queue_add_success(reload_api, monkeypatch, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
     _configure_qbittorrent(client)
@@ -3038,7 +3033,6 @@ def test_gapscan_seed_queue_add_success(reload_api, monkeypatch, tmp_path):
 def test_gapscan_seed_queue_add_404_unknown_key(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
     _configure_qbittorrent(client)
@@ -3054,7 +3048,6 @@ def test_gapscan_seed_queue_add_404_unknown_key(reload_api, tmp_path):
 def test_gapscan_seed_queue_add_400_missing_staged_path(reload_api, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
     _configure_qbittorrent(client)
@@ -3073,7 +3066,6 @@ def test_gapscan_seed_queue_add_400_missing_staged_path(reload_api, tmp_path):
 def test_gapscan_seed_queue_add_400_on_qbittorrent_error(reload_api, monkeypatch, tmp_path):
     mod = reload_api(
         NFOGEN_API_TOKEN=None,
-        NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json"),
     )
     client = TestClient(mod.app)
     _configure_qbittorrent(client)
@@ -3134,7 +3126,7 @@ def test_gapscan_seed_status_400_without_qbittorrent_configured(reload_api):
 
 def test_gapscan_seed_status_returns_current_torrents(reload_api, monkeypatch, tmp_path):
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json")
+        NFOGEN_API_TOKEN=None
     )
     client = TestClient(mod.app)
     _configure_qbittorrent(client)
@@ -3149,7 +3141,7 @@ def test_gapscan_seed_status_returns_current_torrents(reload_api, monkeypatch, t
 
 def test_gapscan_seed_status_400_on_qbittorrent_error(reload_api, monkeypatch, tmp_path):
     mod = reload_api(
-        NFOGEN_API_TOKEN=None, NFOGEN_GAPSCAN_CONFIG_FILE=str(tmp_path / "gapscan_config.json")
+        NFOGEN_API_TOKEN=None
     )
     client = TestClient(mod.app)
     _configure_qbittorrent(client)

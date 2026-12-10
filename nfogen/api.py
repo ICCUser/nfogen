@@ -46,7 +46,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accounts, engine, profile_store
+from . import accounts, db, engine, profile_store
 from .accounts import AccountsError
 from .profile_store import ProfileStoreError
 
@@ -197,8 +197,11 @@ def _accounts_bootstrap_available() -> bool:
 
 _store_protected = _admin_auth_configured()
 _generate_protected = _store_protected and _REQUIRE_AUTH_FOR_GENERATE
+# Chemin seul (jamais le contenu), sans creer le dossier a l'import.
+_db_path_label = str(db.data_dir_path() / "nfogen.db")
 print(
-    f"[nfogen] NFOGEN_API_TOKEN={'definie' if _API_TOKEN is not None else 'absente'} | "
+    f"[nfogen] base={_db_path_label} | "
+    f"NFOGEN_API_TOKEN={'definie' if _API_TOKEN is not None else 'absente'} | "
     f"NFOGEN_ACCOUNTS_FILE={'definie' if accounts.is_configured() else 'absente'} | "
     f"NFOGEN_REQUIRE_AUTH_FOR_GENERATE={_REQUIRE_AUTH_FOR_GENERATE} -> "
     f"generation : {'protegee' if _generate_protected else 'ouverte a tous'} | "
@@ -684,7 +687,7 @@ async def import_managed_profile(name: str, file: UploadFile = File(...)) -> dic
 # au catalogue C411 pour identifier des candidats a l'upload. Protege comme
 # /profiles/store* (meme modele -- require_token). Configuration
 # (URLs + cles Sonarr/Radarr/C411) geree par gapscan_config_store.py :
-# fichier optionnel (NFOGEN_GAPSCAN_CONFIG_FILE, modifiable a chaud via
+# document enregistre dans la base SQLite (modifiable a chaud via
 # PUT /gapscan/config), repli sur les variables d'environnement historiques
 # sinon. Contrairement a NFOGEN_API_TOKEN (jamais de PUT, boot-time
 # uniquement), ce sont des identifiants SORTANTS vers des services tiers :

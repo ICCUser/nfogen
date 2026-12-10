@@ -5,56 +5,69 @@ modifiable a chaud via `PUT /gapscan/config`.
 Contrairement a `NFOGEN_API_TOKEN` (qui protege nfogen lui-meme, et n'a
 volontairement aucune route d'ecriture), ces identifiants sont des
 credentials SORTANTS vers des services tiers -- rien n'empeche l'admin de
-vouloir les changer sans redemarrer le service, d'ou ce stockage fichier
-(meme esprit que `accounts.py` : JSON sur disque, jamais les secrets
-renvoyes en clair par une lecture API). Relu a chaque appel (pas de
-cache), comme `accounts.py`.
+vouloir les changer sans redemarrer le service, d'ou ce stockage
+persistant : un document JSON unique dans la base SQLite de nfogen
+(`app_config`, cle `"gapscan"`, voir nfogen/db.py). Jamais les secrets
+renvoyes en clair par une lecture API. Relu a chaque appel (pas de cache).
 
 Repli sur les variables d'environnement historiques
-(`NFOGEN_C411_API_KEY`, etc., voir `.env.example`) si le fichier n'est pas
-configure ou ne contient pas le champ demande -- utile pour un deploiement
-non interactif (docker-compose, `.env` seul, jamais de `PUT`). Une valeur
-enregistree dans le fichier est toujours prioritaire sur l'equivalent en
+(`NFOGEN_C411_API_KEY`, etc., voir `.env.example`) si rien n'est enregistre
+ou si le document ne contient pas le champ demande -- utile pour un
+deploiement non interactif (docker-compose, `.env` seul, jamais de `PUT`).
+Une valeur enregistree est toujours prioritaire sur l'equivalent en
 variable d'environnement.
 """
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
+import sqlite3
 from typing import Any, Optional
 
+from . import db
+
 _DEFAULT_C411_BASE_URL = "https://c411.org"
+_KEY = "gapscan"
 
 
 class GapscanConfigStoreError(ValueError):
-    """Erreur utilisateur (pas de fichier configure) -- a traduire en HTTP 400."""
+    """Erreur utilisateur (base indisponible) -- a traduire en HTTP 400."""
 
 
 def is_configured() -> bool:
-    return bool(os.environ.get("NFOGEN_GAPSCAN_CONFIG_FILE"))
+    return db.is_available()
 
 
-def _path() -> Path:
-    root = os.environ.get("NFOGEN_GAPSCAN_CONFIG_FILE")
-    if not root:
-        raise GapscanConfigStoreError(
-            "NFOGEN_GAPSCAN_CONFIG_FILE n'est pas configuree : impossible d'enregistrer "
-            "la configuration GapScan (les variables d'environnement NFOGEN_C411_API_KEY/"
-            "NFOGEN_SONARR_*/NFOGEN_RADARR_* restent utilisables en lecture seule)."
-        )
-    return Path(root)
+def _parse(raw: Any) -> dict[str, Any]:
+    try:
+        doc = json.loads(raw)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _read_document(conn: sqlite3.Connection) -> dict[str, Any]:
+    row = conn.execute("SELECT value FROM app_config WHERE key = ?", (_KEY,)).fetchone()
+    return _parse(row[0]) if row else {}
+
+
+def _put_document(conn: sqlite3.Connection, doc: dict[str, Any]) -> None:
+    """Upsert du document sur la connexion donnee -- sans transaction ni
+    commit (c'est a l'appelant de les gerer ; utilise aussi par l'import
+    legacy depuis l'initialisation de la base)."""
+    conn.execute(
+        "INSERT INTO app_config(key, value) VALUES(?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (_KEY, json.dumps(doc, indent=2, ensure_ascii=False)),
+    )
 
 
 def _load() -> dict[str, Any]:
-    if not is_configured():
-        return {}
-    path = _path()
-    if not path.is_file():
-        return {}
+    """Document enregistre, ou `{}` (absent, illisible, base indisponible) --
+    ne leve jamais."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+        return _read_document(db.connect())
+    except (db.DatabaseUnavailable, sqlite3.Error):
         return {}
 
 
@@ -84,8 +97,6 @@ def write(
     Sonarr/Radarr/staging_dir restent globaux (une seule bibliotheque
     media, independante du tracker cible). Voir AUTOMATION.md, sous-projet
     4b."""
-    path = _path()
-    data = _load()
     top_level_updates = {
         "sonarr_url": sonarr_url,
         "sonarr_api_key": sonarr_api_key,
@@ -100,34 +111,56 @@ def write(
         "qbittorrent_verify_ssl": qbittorrent_verify_ssl,
         "tmdb_api_key": tmdb_api_key,
     }
-    for key, value in top_level_updates.items():
-        if value is not None:
-            data[key] = value
-
     tracker_updates = {
         "api_key": tracker_api_key,
         "base_url": tracker_base_url,
         "announce_url": tracker_announce_url,
         "backup_announce_url": tracker_backup_announce_url,
     }
+    # Lecture-fusion-ecriture dans UNE transaction IMMEDIATE : deux ecritures
+    # concurrentes ne se perdent pas mutuellement.
+    try:
+        conn = db.connect()
+    except db.DatabaseUnavailable as exc:
+        raise GapscanConfigStoreError(
+            "Base de donnees indisponible : impossible d'enregistrer la configuration "
+            "GapScan (les variables d'environnement NFOGEN_C411_API_KEY/"
+            "NFOGEN_SONARR_*/NFOGEN_RADARR_* restent utilisables en lecture seule)."
+        ) from exc
+    try:
+        if conn.in_transaction:
+            conn.rollback()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            data = _read_document(conn)
+            _apply_updates(data, top_level_updates, tracker_updates, profile)
+            _put_document(conn, data)
+            conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+    except sqlite3.Error as exc:
+        raise GapscanConfigStoreError(
+            "Impossible d'enregistrer la configuration GapScan dans la base de donnees."
+        ) from exc
+
+
+def _apply_updates(
+    data: dict[str, Any],
+    top_level_updates: dict[str, Any],
+    tracker_updates: dict[str, Optional[str]],
+    profile: str,
+) -> None:
+    for key, value in top_level_updates.items():
+        if value is not None:
+            data[key] = value
     if any(value is not None for value in tracker_updates.values()):
         trackers = data.setdefault("trackers", {})
         bucket = trackers.setdefault(profile, {})
         for key, value in tracker_updates.items():
             if value is not None:
                 bucket[key] = value
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    # Contrairement a nfogen.env (chmod 600 explicite dans install.sh), ce
-    # fichier contient des cles API en clair (Sonarr/Radarr/tracker) : sans
-    # ceci il herite du umask par defaut du processus, potentiellement
-    # lisible par d'autres utilisateurs du systeme (ex. un serveur
-    # multi-utilisateurs). os.chmod est un no-op inoffensif sur Windows.
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass  # systeme de fichiers qui ne supporte pas chmod (rare) : tant pis, pas fatal
 
 
 def _resolve(file_key: str, env_key: str) -> Optional[str]:
@@ -218,8 +251,22 @@ def effective_radarr_path_mappings() -> dict[str, str]:
 
 def effective_staging_dir() -> Optional[str]:
     """Dossier ou nfogen met en scene les fichiers avant creation d'un
-    .torrent -- pas un secret, `None` si non configure."""
-    return _load().get("staging_dir") or None
+    .torrent -- pas un secret. Valeur enregistree, sinon `<dossier de
+    donnees>/staging` (cree au besoin ; un echec de creation n'empeche pas
+    de renvoyer le chemin). `None` seulement si le dossier de donnees
+    lui-meme est inutilisable."""
+    stored = _load().get("staging_dir")
+    if stored:
+        return stored
+    try:
+        default = db.data_dir() / "staging"
+    except OSError:
+        return None
+    try:
+        default.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return str(default)
 
 
 def effective_qbittorrent() -> Optional[tuple[str, str, str, bool]]:
@@ -251,7 +298,7 @@ def effective_tmdb_api_key() -> Optional[str]:
 
 
 def status(profile: str = "c411") -> dict[str, Any]:
-    """Etat effectif pour CE profil (fichier prioritaire, sinon variables
+    """Etat effectif pour CE profil (valeur enregistree prioritaire, sinon variables
     d'environnement pour `c411`) -- jamais les cles/secrets eux-memes.
     Sonarr/Radarr/mappings/staging_dir sont globaux, pas filtres par
     `profile`."""
