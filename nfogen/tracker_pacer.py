@@ -5,7 +5,8 @@ clients d'un meme profil partagent donc un seul TrackerPacer. Module pur en
 memoire, sans dependance. Un 429 declenche une pause et elargit l'intervalle,
 une erreur 5xx/reseau l'elargit moins, des succes consecutifs le ramenent
 progressivement vers l'intervalle de base. Les appels interactifs (UI) passent
-avant les appels de fond.
+avant les appels de fond ; dans chaque categorie, les appelants sont servis
+dans leur ordre d'arrivee (file FIFO de tickets).
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ INTERACTIVE_TIMEOUT_SECONDS = 30.0
 MIN_BACKOFF_SECONDS = 2.0  # intervalle utilise pour elargir quand la base est 0
 
 _CANCEL_POLL_SECONDS = 0.05  # un Event ne reveille pas la Condition : on sonde
+_GRANTED_WINDOW_SECONDS = 60.0  # fenetre de requests_last_minute
 
 
 class TrackerBusy(RuntimeError):
@@ -46,8 +48,17 @@ class TrackerPacer:
         self._paused_until = 0.0  # monotonic
         self._last_rate_limited_at: float | None = None  # epoch
         self._successes = 0
-        self._interactive_waiting = 0
+        # Files FIFO de tickets (un objet par attente) : seul le ticket en
+        # tete de sa file peut prendre le creneau ; les tickets interactifs
+        # passent avant tous les tickets de fond.
+        self._interactive_waiters: deque[object] = deque()
+        self._background_waiters: deque[object] = deque()
         self._granted: deque[float] = deque()  # monotonic des creneaux accordes
+
+    def _trim_granted(self, now: float) -> None:
+        """Oublie les creneaux sortis de la fenetre (appele sous _cond)."""
+        while self._granted and now - self._granted[0] > _GRANTED_WINDOW_SECONDS:
+            self._granted.popleft()
 
     # -- acquisition -------------------------------------------------------
 
@@ -64,19 +75,25 @@ class TrackerPacer:
         if timeout is None and interactive:
             timeout = INTERACTIVE_TIMEOUT_SECONDS
         deadline = None if timeout is None else time.monotonic() + timeout
+        ticket = object()
+        own_queue = self._interactive_waiters if interactive else self._background_waiters
         with self._cond:
-            if interactive:
-                self._interactive_waiting += 1
+            own_queue.append(ticket)
             try:
                 while True:
                     if cancel_event is not None and cancel_event.is_set():
                         raise OperationCancelled("Attente du tracker annulée.")
                     now = time.monotonic()
                     ready_at = max(self._next_slot, self._paused_until)
-                    blocked = not interactive and self._interactive_waiting > 0
+                    # Bloque tant qu'un ticket arrive avant (meme file) ou
+                    # qu'un appel interactif attend (pour un appel de fond).
+                    blocked = own_queue[0] is not ticket or (
+                        not interactive and bool(self._interactive_waiters)
+                    )
                     if not blocked and now >= ready_at:
                         self._next_slot = now + self._current
                         self._granted.append(now)
+                        self._trim_granted(now)
                         return
                     if deadline is not None and now >= deadline:
                         raise TrackerBusy(max(ready_at - now, 0.0))
@@ -87,11 +104,11 @@ class TrackerPacer:
                         wait = min(wait, deadline - now)
                     self._cond.wait(max(wait, 0.001))
             finally:
-                if interactive:
-                    self._interactive_waiting -= 1
-                    # Libere les appels de fond bloques par cette attente
-                    # (creneau obtenu, timeout ou annulation).
-                    self._cond.notify_all()
+                # Creneau obtenu, timeout ou annulation : le ticket quitte
+                # toujours sa file, et les suivants sont reveilles (jamais
+                # d'interblocage derriere une attente abandonnee).
+                own_queue.remove(ticket)
+                self._cond.notify_all()
 
     # -- retour d'experience ----------------------------------------------
 
@@ -117,12 +134,17 @@ class TrackerPacer:
                     max(self._current, MIN_BACKOFF_SECONDS) * RATE_LIMIT_FACTOR,
                 )
                 self._successes = 0
+                # La requete suivante attend aussi l'intervalle elargi.
+                self._next_slot = max(self._next_slot, time.monotonic() + self._current)
             else:
                 self._current = min(
                     MAX_INTERVAL_SECONDS,
                     max(self._current, MIN_BACKOFF_SECONDS) * SERVER_ERROR_FACTOR,
                 )
                 self._successes = 0
+                # Sans ca, la toute prochaine requete partait au creneau
+                # deja calcule avec l'ancien intervalle.
+                self._next_slot = max(self._next_slot, time.monotonic() + self._current)
             self._cond.notify_all()
 
     def set_base_interval(self, seconds: float) -> None:
@@ -138,8 +160,7 @@ class TrackerPacer:
     def status(self) -> dict:
         with self._cond:
             now = time.monotonic()
-            while self._granted and now - self._granted[0] > 60.0:
-                self._granted.popleft()
+            self._trim_granted(now)
             paused = None
             if self._paused_until > now:
                 paused = time.time() + (self._paused_until - now)
