@@ -24,6 +24,7 @@ from . import (
     file_staging,
     gapscan_config_store,
     gapscan_runner,
+    tracker_pacer,
     tracker_profile,
     upload_history_store,
 )
@@ -939,7 +940,10 @@ def send_to_tracker(
     torrent_bytes = Path(checked_torrent).read_bytes()
     nfo_bytes = Path(checked_nfo).read_bytes()
 
-    upload_client = C411UploadClient(api_key, base_url=base_url.rstrip("/") + "/api")
+    upload_client = C411UploadClient(
+        api_key, base_url=base_url.rstrip("/") + "/api",
+        pacer=tracker_pacer.for_profile(profile, tracker_profile.effective_min_request_interval(profile)),
+    )
     try:
         duplicate_warning = None
         if tmdb_id is not None:

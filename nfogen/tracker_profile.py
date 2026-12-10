@@ -9,6 +9,7 @@ par defaut qui degradent proprement (jamais de supposition) pour un profil
 qui n'a pas encore de section "tracker"."""
 from __future__ import annotations
 
+import os
 from typing import Any, Optional
 
 from . import profile_store
@@ -118,3 +119,15 @@ def vod_platform_names(profile: str) -> dict[str, str]:
     Dictionnaire vide si non declare : aucune plateforme n'est alors
     jamais devinee (voir upload_prep.py, `_vod_platform_from_source`)."""
     return _video_name_proposal_section(profile).get("vod_platform_names", {})
+
+
+def effective_min_request_interval(profile: str) -> float:
+    """Intervalle de base effectif : valeur du profil (rules.json ->
+    tracker.min_request_interval_seconds), ou, UNIQUEMENT pour le profil
+    c411, l'override de deploiement NFOGEN_C411_MIN_INTERVAL_SECONDS (seul
+    profil existant quand cette variable a ete introduite, voir
+    AUTOMATION.md, sous-projet 4b)."""
+    default = min_request_interval_seconds(profile)
+    if profile == "c411":
+        return float(os.environ.get("NFOGEN_C411_MIN_INTERVAL_SECONDS", str(default)))
+    return default

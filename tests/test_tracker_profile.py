@@ -243,3 +243,12 @@ def test_c411_upload_episode_values():
 
 def test_upload_config_empty_when_not_declared():
     assert tracker_profile.upload_config("does-not-exist") == {}
+
+
+def test_effective_min_request_interval_env_override(monkeypatch):
+    monkeypatch.setenv("NFOGEN_C411_MIN_INTERVAL_SECONDS", "9")
+    assert tracker_profile.effective_min_request_interval("c411") == 9.0
+    monkeypatch.setattr(tracker_profile, "min_request_interval_seconds", lambda p: 2.5)
+    assert tracker_profile.effective_min_request_interval("autre") == 2.5
+    monkeypatch.delenv("NFOGEN_C411_MIN_INTERVAL_SECONDS")
+    assert tracker_profile.effective_min_request_interval("c411") == 2.5

@@ -36,6 +36,8 @@ from typing import Any, Optional
 
 import httpx
 
+from .tracker_pacer import INTERACTIVE_TIMEOUT_SECONDS, TrackerPacer
+
 
 class C411UploadError(RuntimeError):
     """Erreur reseau ou reponse inattendue de l'API d'upload C411."""
@@ -50,6 +52,7 @@ class C411UploadClient:
         base_url: str = "https://c411.org/api",
         http_client: Optional[httpx.Client] = None,
         timeout: float = 30.0,
+        pacer: Optional[TrackerPacer] = None,
     ) -> None:
         if not api_key:
             raise C411UploadError("Cle API C411 manquante.")
@@ -57,6 +60,35 @@ class C411UploadClient:
         self._base_url = base_url.rstrip("/")
         self._client = http_client or httpx.Client(timeout=timeout)
         self._owns_client = http_client is None
+        self._pacer = pacer
+
+    def _paced(self, send) -> httpx.Response:
+        """Execute `send()` derriere le regulateur partage (appel
+        interactif, TrackerBusy apres 30 s -- remonte tel quel). Sans
+        regulateur : comportement historique. Le statut HTTP n'est pas
+        leve ici (raise_for_status reste a l'appelant)."""
+        pacer = self._pacer
+        if pacer is None:
+            return send()
+        pacer.acquire(interactive=True, timeout=INTERACTIVE_TIMEOUT_SECONDS)
+        try:
+            response = send()
+        except httpx.HTTPError:
+            pacer.report("server_error")
+            raise
+        status = response.status_code
+        if status == 429:
+            retry_after = None
+            try:
+                retry_after = float(response.headers.get("retry-after"))
+            except (TypeError, ValueError):
+                pass
+            pacer.report("rate_limited", retry_after)
+        elif status >= 500:
+            pacer.report("server_error")
+        else:
+            pacer.report("ok")
+        return response
 
     def close(self) -> None:
         if self._owns_client:
@@ -83,11 +115,11 @@ class C411UploadClient:
         avertissement plutot que de bloquer l'envoi (AUTOMATION.md,
         decision 5 : jamais bloquant)."""
         try:
-            response = self._client.get(
+            response = self._paced(lambda: self._client.get(
                 f"{self._base_url}/torrents/by-tmdb",
                 params={"tmdbId": tmdb_id, "tmdbType": tmdb_type},
                 headers=self._headers(),
-            )
+            ))
             response.raise_for_status()
         except httpx.HTTPError as exc:
             raise C411UploadError(f"Vérification des doublons échouée : {self._redact(exc)}") from exc
@@ -183,7 +215,7 @@ class C411UploadClient:
 
     def _handle_draft_response(self, request_desc: str, send) -> dict[str, Any]:
         try:
-            response = send()
+            response = self._paced(send)
             response.raise_for_status()
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code in (401, 403):

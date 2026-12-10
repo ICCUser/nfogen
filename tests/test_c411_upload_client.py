@@ -251,3 +251,72 @@ def test_upload_torrent_raises_a_clear_message_on_401():
             torrent_bytes=b"t", nfo_bytes=b"n", torrent_filename="X.torrent", nfo_filename="X.nfo",
             title="X", description="X" * 20, category_id=1, subcategory_id=6, options={},
         )
+
+
+# --------------------------------------------------------------------------- #
+# Regulateur partage (tracker_pacer)
+# --------------------------------------------------------------------------- #
+class _FakePacer:
+    def __init__(self, busy=None) -> None:
+        self.calls: list[tuple] = []
+        self._busy = busy
+
+    def acquire(self, **kwargs):
+        self.calls.append(("acquire", kwargs))
+        if self._busy is not None:
+            raise self._busy
+
+    def report(self, outcome, retry_after=None):
+        self.calls.append(("report", outcome, retry_after))
+
+
+_DRAFT_KWARGS = dict(
+    torrent_bytes=b"t", nfo_bytes=b"n", torrent_filename="a.torrent", nfo_filename="a.nfo",
+    title="T", description="D", category_id=1, subcategory_id=2, options={},
+)
+
+
+def test_upload_client_acquires_interactive_with_timeout():
+    pacer = _FakePacer()
+    client = C411UploadClient(
+        api_key="test-key", pacer=pacer,
+        http_client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"id": 1}))),
+    )
+    client.create_draft(**_DRAFT_KWARGS)
+    assert pacer.calls[0] == ("acquire", {"interactive": True, "timeout": 30.0})
+    assert pacer.calls[1] == ("report", "ok", None)
+
+
+def test_upload_client_reports_429_and_5xx():
+    pacer = _FakePacer()
+    statuses = iter([429, 503])
+
+    def handler(request):
+        status = next(statuses)
+        return httpx.Response(status, headers={"Retry-After": "4"} if status == 429 else {}, json={})
+
+    client = C411UploadClient(
+        api_key="test-key", pacer=pacer, http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    with pytest.raises(C411UploadError):
+        client.check_duplicates(1, "movie")
+    with pytest.raises(C411UploadError):
+        client.create_draft(**_DRAFT_KWARGS)
+    assert [c for c in pacer.calls if c[0] == "report"] == [
+        ("report", "rate_limited", 4.0), ("report", "server_error", None),
+    ]
+
+
+def test_upload_client_tracker_busy_propagates():
+    from nfogen.tracker_pacer import TrackerBusy
+
+    busy = TrackerBusy(12)
+    client = C411UploadClient(
+        api_key="test-key", pacer=_FakePacer(busy=busy),
+        http_client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={}))),
+    )
+    with pytest.raises(TrackerBusy) as info:
+        client.create_draft(**_DRAFT_KWARGS)
+    assert info.value is busy
+    with pytest.raises(TrackerBusy):
+        client.check_duplicates(1, "movie")

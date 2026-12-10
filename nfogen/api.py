@@ -46,9 +46,10 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accounts, db, engine, profile_store
+from . import accounts, db, engine, profile_store, tracker_pacer
 from .accounts import AccountsError
 from .profile_store import ProfileStoreError
+from .tracker_pacer import TrackerBusy
 
 # GapScan : extra optionnel (pip install nfogen[gapscan]), pas une
 # dependance dure de l'API -- une install nfogen[api] seule (sans httpx)
@@ -761,16 +762,8 @@ def gapscan_config_write(req: GapscanConfigWriteRequest) -> dict[str, Any]:
 
 
 def _min_request_interval(profile: str) -> float:
-    """Delai minimal entre deux requetes -- source de verite : le profil
-    (rules.json -> tracker.min_request_interval_seconds, voir
-    tracker_profile.py). L'ancienne variable d'environnement reste lisible
-    comme un simple override de deploiement, UNIQUEMENT pour le profil
-    c411 (c'est le seul qui existait quand cette variable a ete introduite
-    -- voir AUTOMATION.md, sous-projet 4b)."""
-    default = tracker_profile.min_request_interval_seconds(profile)
-    if profile == "c411":
-        return float(os.environ.get("NFOGEN_C411_MIN_INTERVAL_SECONDS", str(default)))
-    return default
+    """Voir tracker_profile.effective_min_request_interval."""
+    return tracker_profile.effective_min_request_interval(profile)
 
 
 def _build_gapscan_clients(profile: str) -> tuple[Any, Any, Any, dict[str, str], dict[str, str]]:
@@ -787,7 +780,8 @@ def _build_gapscan_clients(profile: str) -> tuple[Any, Any, Any, dict[str, str],
     tracker_key, tracker_base_url = tracker_config
     min_interval = _min_request_interval(profile)
     tracker_client = TorznabClient(
-        tracker_key, base_url=tracker_base_url.rstrip("/") + "/api", min_interval_seconds=min_interval
+        tracker_key, base_url=tracker_base_url.rstrip("/") + "/api",
+        pacer=tracker_pacer.for_profile(profile, min_interval),
     )
 
     sonarr_config = gapscan_config_store.effective_sonarr()
@@ -1192,6 +1186,8 @@ async def gapscan_seed_queue_add(
 def _run_upload_prep(fn: Any, *args: Any, **kwargs: Any) -> Any:
     try:
         return fn(*args, **kwargs)
+    except TrackerBusy as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -1398,7 +1394,10 @@ def gapscan_seed_match_start(req: SeedMatchStartRequest, profile: str = Query("c
     if tracker_config is None:
         raise HTTPException(status_code=400, detail=f"Clé API du tracker '{profile}' non configurée.")
     tracker_key, tracker_base_url = tracker_config
-    tracker_client = TorznabClient(tracker_key, base_url=tracker_base_url.rstrip("/") + "/api")
+    tracker_client = TorznabClient(
+        tracker_key, base_url=tracker_base_url.rstrip("/") + "/api",
+        pacer=tracker_pacer.for_profile(profile, _min_request_interval(profile)),
+    )
     qb_client = QBittorrentClient(*qbittorrent_config)
 
     local_dir = str(Path(result.local_paths[0]).parent) if result.local_paths else ""

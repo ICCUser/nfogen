@@ -2191,7 +2191,8 @@ def test_gapscan_run_uses_a_rate_limit_safe_default_interval(reload_api, monkeyp
 
     client.post("/gapscan/run")
 
-    assert captured["min_interval_seconds"] >= 4.0
+    # La cadence est desormais portee par le regulateur partage du profil.
+    assert captured["pacer"].status()["base_interval"] >= 4.0
 
 
 def test_gapscan_run_only_movies_excludes_series(reload_api, monkeypatch):
@@ -3160,3 +3161,68 @@ def test_gapscan_seed_status_400_on_qbittorrent_error(reload_api, monkeypatch, t
 
     resp = client.get("/gapscan/seed-status")
     assert resp.status_code == 400
+
+
+# --------------------------------------------------------------------------- #
+# Regulateur tracker partage (tracker_pacer)
+# --------------------------------------------------------------------------- #
+def test_send_to_tracker_busy_is_503(reload_api, tmp_path, monkeypatch):
+    from nfogen.tracker_pacer import TrackerBusy
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    staged = tmp_path / "Movie.2020.BluRay-TEAM.mkv"
+    staged.write_bytes(b"video")
+    torrent = tmp_path / "Movie.2020.BluRay-TEAM.torrent"
+    torrent.write_bytes(b"torrent")
+    nfo = tmp_path / "Movie.2020.BluRay-TEAM.nfo"
+    nfo.write_text("General\nFormat : Matroska", encoding="utf-8")
+
+    def busy(**kwargs):
+        raise TrackerBusy(12)
+
+    monkeypatch.setattr(mod.upload_prep, "send_to_tracker", busy)
+    client = TestClient(mod.app)
+    resp = client.post(
+        "/gapscan/prepare-upload/send",
+        json={
+            "release_name": "Movie.2020.BluRay-TEAM",
+            "staged_path": str(staged), "torrent_path": str(torrent), "nfo_path": str(nfo),
+            "profile": "c411", "media_type": "movie", "radarr_movie_id": 42, "tmdb_id": 603,
+        },
+    )
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Tracker occupé ou en pause, réessayez dans 12 s."
+
+
+def test_gapscan_and_seed_match_share_profile_pacer(reload_api, monkeypatch):
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    monkeypatch.setattr(
+        mod.gapscan_config_store, "effective_tracker", lambda profile: ("api-key", "https://c411.example"),
+    )
+    monkeypatch.setattr(mod.gapscan_config_store, "effective_radarr", lambda: ("http://radarr", "k"))
+    monkeypatch.setattr(mod.gapscan_config_store, "effective_sonarr", lambda: None)
+    monkeypatch.setattr(mod.gapscan_config_store, "effective_sonarr_path_mappings", lambda: {})
+    monkeypatch.setattr(mod.gapscan_config_store, "effective_radarr_path_mappings", lambda: {})
+    gap_client = mod._build_gapscan_clients("c411")[0]
+
+    fake_result = type("R", (), {
+        "c411_matches": [type("Rel", (), {"guid": "guid-1"})()],
+        "local_paths": ["/staging/Movie/Movie.2020-TEAM.mkv"],
+    })()
+    monkeypatch.setattr(mod.gapscan_runner, "results", lambda **k: [fake_result])
+    monkeypatch.setattr(mod.gapscan_library, "find_result_by_key", lambda key, results: fake_result)
+    monkeypatch.setattr(
+        mod.gapscan_config_store, "effective_qbittorrent", lambda: ("http://qb.local", "admin", "pw", True),
+    )
+    captured = {}
+    monkeypatch.setattr(
+        mod.seed_match_job_runner, "start", lambda tracker_client, *a, **k: captured.update(c=tracker_client) or "j",
+    )
+    resp = TestClient(mod.app).post(
+        "/gapscan/seed-match/start",
+        json={"key": "k", "guid": "guid-1", "release_name": "Movie.2020-TEAM"},
+    )
+    assert resp.status_code == 200
+    assert gap_client.pacer is not None
+    assert gap_client.pacer is captured["c"].pacer
+    gap_client.close()

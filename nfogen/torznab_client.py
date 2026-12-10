@@ -14,6 +14,7 @@ modification d'un torrent existant.
 """
 from __future__ import annotations
 
+import threading
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from typing import Optional
 import httpx
 
 from .quality import ReleaseQuality, parse_release_name
+from .tracker_pacer import TrackerPacer
 
 _TORZNAB_NS = "http://torznab.com/schemas/2015/feed"
 
@@ -123,13 +125,23 @@ class TorznabClient:
         http_client: Optional[httpx.Client] = None,
         timeout: float = 20.0,
         min_interval_seconds: float = 0.0,
+        pacer: Optional[TrackerPacer] = None,
+        interactive: bool = False,
+        cancel_event: Optional[threading.Event] = None,
     ) -> None:
         """`min_interval_seconds` : pause minimale entre deux requetes
         (defaut 0 = desactive) -- un scan GapScan complet peut interroger
         des centaines de titres, cf. GAPSCAN.md section "Execution". Les
         limites exactes de l'API C411 n'etant pas documentees publiquement,
         `gapscan_runner.py` passe une valeur par defaut prudente plutot que
-        de ne pas limiter du tout."""
+        de ne pas limiter du tout.
+
+        `pacer` : regulateur partage du profil (voir tracker_pacer.py) ;
+        s'il est fourni, il remplace la regulation locale
+        (`min_interval_seconds` n'est plus utilise) et l'attente avant le
+        reessai passe par lui. `interactive` : appel de l'UI (prioritaire,
+        TrackerBusy apres 30 s) plutot que tache de fond. `cancel_event`
+        est un attribut public modifiable, lu a chaque requete."""
         if not api_key:
             raise TorznabError("Cle API C411 manquante.")
         self._api_key = api_key
@@ -138,6 +150,9 @@ class TorznabClient:
         self._owns_client = http_client is None
         self._min_interval = min_interval_seconds
         self._last_request_at: Optional[float] = None
+        self.pacer = pacer
+        self.interactive = interactive
+        self.cancel_event = cancel_event
         # Surchargeables dans les tests (evite un vrai time.sleep).
         self._sleep = time.sleep
         self._time = time.monotonic
@@ -151,6 +166,42 @@ class TorznabClient:
             if remaining > 0:
                 self._sleep(remaining)
         self._last_request_at = now
+
+    def _paced_get(self, query: dict[str, str]) -> httpx.Response:
+        """GET avec regulation : regulateur partage s'il y en a un, sinon
+        throttle local. Leve httpx.HTTPError comme avant ; TrackerBusy et
+        OperationCancelled de `acquire` remontent tels quels."""
+        pacer = self.pacer
+        if pacer is None:
+            self._throttle()
+            response = self._client.get(self._base_url, params=query)
+            response.raise_for_status()
+            return response
+        pacer.acquire(cancel_event=self.cancel_event, interactive=self.interactive)
+        try:
+            response = self._client.get(self._base_url, params=query)
+        except httpx.HTTPError:
+            pacer.report("server_error")
+            raise
+        status = response.status_code
+        if status == 429:
+            pacer.report("rate_limited", self._numeric_retry_after(response))
+        elif status >= 500:
+            pacer.report("server_error")
+        else:
+            pacer.report("ok")
+        response.raise_for_status()
+        return response
+
+    @staticmethod
+    def _numeric_retry_after(response: httpx.Response) -> Optional[float]:
+        raw = response.headers.get("retry-after")
+        if raw is None:
+            return None
+        try:
+            return float(raw)
+        except ValueError:
+            return None
 
     def close(self) -> None:
         if self._owns_client:
@@ -194,16 +245,15 @@ class TorznabClient:
 
     def _search(self, params: dict[str, str]) -> list[TorznabRelease]:
         for attempt in range(2):
-            self._throttle()
             query = {k: v for k, v in params.items() if v is not None}
             query["apikey"] = self._api_key
             try:
-                response = self._client.get(self._base_url, params=query)
-                response.raise_for_status()
+                response = self._paced_get(query)
             except httpx.HTTPError as exc:
                 delay = self._retry_delay(exc, attempt)
                 if delay is not None:
-                    self._sleep(delay)
+                    if self.pacer is None:
+                        self._sleep(delay)
                     continue
                 raise TorznabError(
                     f"Appel a l'API C411 echoue ({params.get('t')}) : {self._redact(exc)}"
@@ -270,15 +320,14 @@ class TorznabClient:
         qbittorrent_client.py) -- deux endpoints differents. Meme
         throttle/reessai transitoire que _search() (voir _retry_delay)."""
         for attempt in range(2):
-            self._throttle()
             query = {"t": "get", "id": guid, "apikey": self._api_key}
             try:
-                response = self._client.get(self._base_url, params=query)
-                response.raise_for_status()
+                response = self._paced_get(query)
             except httpx.HTTPError as exc:
                 delay = self._retry_delay(exc, attempt)
                 if delay is not None:
-                    self._sleep(delay)
+                    if self.pacer is None:
+                        self._sleep(delay)
                     continue
                 raise TorznabError(f"Téléchargement C411 échoué ({guid}) : {self._redact(exc)}") from exc
             return response.content

@@ -394,3 +394,85 @@ def test_download_wraps_http_errors_and_redacts_key():
     with pytest.raises(TorznabError) as exc_info:
         client.download("guid-1")
     assert "secret-key" not in str(exc_info.value)
+
+
+# --------------------------------------------------------------------------- #
+# Regulateur partage (tracker_pacer)
+# --------------------------------------------------------------------------- #
+class _FakePacer:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def acquire(self, **kwargs):
+        self.calls.append(("acquire", kwargs))
+
+    def report(self, outcome, retry_after=None):
+        self.calls.append(("report", outcome, retry_after))
+
+
+def test_torznab_uses_pacer_and_reports_ok():
+    pacer = _FakePacer()
+    client = TorznabClient(
+        api_key="test-key", pacer=pacer,
+        http_client=httpx.Client(transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, text=_read("c411_movie_search.xml")))),
+    )
+    client.search_movie(query="x")
+    assert [c[0] for c in pacer.calls] == ["acquire", "report"]
+    assert pacer.calls[1] == ("report", "ok", None)
+    assert pacer.calls[0][1] == {"cancel_event": None, "interactive": False}
+
+
+def test_torznab_cancel_event_is_read_at_request_time():
+    import threading
+    pacer = _FakePacer()
+    client = TorznabClient(
+        api_key="test-key", pacer=pacer, interactive=True,
+        http_client=httpx.Client(transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, text=_read("c411_movie_search.xml")))),
+    )
+    event = threading.Event()
+    client.cancel_event = event
+    client.search_movie(query="x")
+    assert pacer.calls[0][1] == {"cancel_event": event, "interactive": True}
+
+
+def test_torznab_429_reports_rate_limited_with_retry_after():
+    pacer = _FakePacer()
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "7"})
+        return httpx.Response(200, text=_read("c411_movie_search.xml"))
+
+    client = TorznabClient(
+        api_key="test-key", pacer=pacer,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    def _fail(_delay):
+        raise AssertionError("sleep direct interdit avec un regulateur")
+
+    client._sleep = _fail  # type: ignore[attr-defined]
+    assert len(client.search_movie(query="x")) == 3
+    reports = [c for c in pacer.calls if c[0] == "report"]
+    assert reports == [("report", "rate_limited", 7.0), ("report", "ok", None)]
+    assert [c[0] for c in pacer.calls] == ["acquire", "report", "acquire", "report"]
+
+
+def test_torznab_network_error_reports_server_error():
+    pacer = _FakePacer()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom")
+
+    client = TorznabClient(
+        api_key="test-key", pacer=pacer,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    with pytest.raises(TorznabError):
+        client.search_movie(query="x")
+    reports = [c for c in pacer.calls if c[0] == "report"]
+    assert reports == [("report", "server_error", None)] * 2  # 1 essai + 1 reessai
