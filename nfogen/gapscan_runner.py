@@ -195,11 +195,24 @@ def _run(
             _progress.error = str(exc)
             _progress.finished_at = time.time()
     finally:
-        c411.close()
-        if radarr is not None:
-            radarr.close()
-        if sonarr is not None:
-            sonarr.close()
+        _close_clients(c411, radarr, sonarr)
+
+
+def _close_clients(
+    c411: TorznabClient, radarr: Optional[RadarrClient], sonarr: Optional[SonarrClient]
+) -> None:
+    c411.close()
+    if radarr is not None:
+        radarr.close()
+    if sonarr is not None:
+        sonarr.close()
+
+
+def _mark_start_failed() -> None:
+    with _lock:
+        _progress.state = ScanState.ERROR
+        _progress.error = "Impossible de démarrer le scan."
+        _progress.finished_at = time.time()
 
 
 def start(
@@ -264,7 +277,10 @@ def start(
         task_id = uuid.uuid4().hex
         _progress.task_id = task_id
 
+    ran = threading.Event()
+
     def target(handle: task_manager.TaskHandle) -> None:
+        ran.set()
         _run(
             handle, c411, radarr, sonarr, previous_results, only, max_age_seconds,
             sonarr_path_mappings, radarr_path_mappings, selection,
@@ -281,9 +297,14 @@ def start(
     try:
         task_manager.submit("gapscan", f"Scan {scope}", target, task_id=task_id)
     except Exception:
-        with _lock:
-            _progress.state = ScanState.ERROR
-            _progress.error = "Impossible de démarrer le scan."
-            _progress.finished_at = time.time()
+        _mark_start_failed()
+        _close_clients(c411, radarr, sonarr)
         raise
+    # task_manager._start ne leve pas si le thread ne demarre pas : il marque
+    # la tache ERROR. Sans ce miroir, _progress resterait RUNNING pour
+    # toujours (plus aucun scan possible) et les clients jamais fermes.
+    task = task_manager.get(task_id)
+    if not ran.is_set() and task is not None and task["state"] in task_manager.TERMINAL:
+        _mark_start_failed()
+        _close_clients(c411, radarr, sonarr)
     return True

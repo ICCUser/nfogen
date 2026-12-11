@@ -327,6 +327,35 @@ def test_scan_error_is_reported_in_status_not_raised():
     assert "Radarr injoignable" in status["error"]
 
 
+def test_thread_start_failure_is_reported_and_frees_the_single_scan_guard(monkeypatch):
+    """task_manager._start marque la tache ERROR sans lever : le runner doit
+    refleter l'erreur, fermer les clients et accepter un nouveau scan."""
+
+    def boom(self):
+        raise RuntimeError("plus de threads")
+
+    monkeypatch.setattr(task_manager.threading.Thread, "start", boom)
+    c411 = FakeC411()
+    radarr = FakeRadarr(movies=[_movie()])
+    sonarr = FakeSonarr(seasons=[_season()])
+
+    gapscan_runner.start(c411, radarr=radarr, sonarr=sonarr)
+
+    status = gapscan_runner.status()
+    assert status["state"] == "error"
+    assert status["error"]
+    assert status["finished_at"] is not None
+    assert task_manager.get(status["task_id"])["state"] == "error"
+    assert c411.closed and radarr.closed and sonarr.closed
+    assert radarr.called is False  # le scan n'a jamais tourne
+
+    monkeypatch.undo()
+    second = gapscan_runner.start(FakeC411(), radarr=FakeRadarr(movies=[_movie()]))
+    assert second is True
+    _wait_until_not_running()
+    assert gapscan_runner.status()["state"] == "done"
+
+
 # --------------------------------------------------------------------------- #
 # Persistance en base (survit a un redemarrage du processus) + mode
 # incremental -- "a chaque MAJ je vais
