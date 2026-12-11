@@ -123,8 +123,18 @@ _WARN_SUFFIX = {
 }
 
 # Masquage des secrets dans les messages d'erreur stockes ou renvoyes.
+_SECRET_NAMES = r"access_token|x-api-key|api-key|api_key|apikey|passkey|password|token|key"
+# `nom=valeur` (URL, texte) ; `nom: valeur` seulement pour les en-tetes en
+# `-key` (X-Api-Key). La valeur s'arrete aux separateurs et ponctuations
+# fermantes : `(key=ZZ)` -> `(key=***)`.
 _SECRET_PARAM_RE = re.compile(
-    r"(?<![\w-])(apikey|api_key|passkey|token|key|password)=[^&;#\s\"'<>]+",
+    rf"(?<![\w-])({_SECRET_NAMES})(\s*=\s*|(?<=-key)\s*:\s*)"
+    r"[^&;#,\s\"'<>()\[\]{}]+",
+    re.IGNORECASE,
+)
+# JSON / repr Python : `"apikey": "valeur"`.
+_SECRET_JSON_RE = re.compile(
+    rf"([\"'])({_SECRET_NAMES})\1(\s*:\s*)([\"'])[^\"'\\]*\4",
     re.IGNORECASE,
 )
 _SECRET_PATH_RE = re.compile(r"(/(?:announce|rss)/)[^/?#\s\"'<>]+", re.IGNORECASE)
@@ -133,7 +143,8 @@ _USERINFO_RE = re.compile(r"(https?://)[^/?#@\s\"'<>]+@", re.IGNORECASE)
 
 def _redact(text: str) -> str:
     """Masque cles d'API, passkeys, jetons et identifiants d'URL."""
-    text = _SECRET_PARAM_RE.sub(r"\1=***", text)
+    text = _SECRET_JSON_RE.sub(r"\1\2\1\3\4***\4", text)
+    text = _SECRET_PARAM_RE.sub(r"\1\2***", text)
     text = _SECRET_PATH_RE.sub(r"\1***", text)
     return _USERINFO_RE.sub(r"\1***@", text)
 

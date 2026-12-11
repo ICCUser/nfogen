@@ -424,6 +424,28 @@ def test_redact_params_and_paths():
     assert redact("rien a cacher") == "rien a cacher"
 
 
+def test_redact_more_secret_shapes():
+    redact = task_manager._redact
+    assert redact("u?access_token=AT1&x=2") == "u?access_token=***&x=2"
+    assert redact("X-Api-Key=HK1 suite") == "X-Api-Key=*** suite"
+    assert redact("headers x-api-key: HK2, autre") == "headers x-api-key: ***, autre"
+    assert redact("Authorization header X-API-KEY:HK3") == "Authorization header X-API-KEY:***"
+    assert redact('{"apikey": "JK1", "n": 1}') == '{"apikey": "***", "n": 1}'
+    assert redact("{'Password': 'JK2'}") == "{'Password': '***'}"
+    assert redact('{"token":"JK3"}') == '{"token":"***"}'
+    assert redact("(key=ZZ)") == "(key=***)"
+    assert redact("[passkey=ZZ2]") == "[passkey=***]"
+    assert redact("monkey=3") == "monkey=3"
+    assert redact("keyboard layout") == "keyboard layout"
+    assert redact("tokenizer=v2") == "tokenizer=v2"
+    assert redact("my_api_keys: 4") == "my_api_keys: 4"
+    for secret in ("AT1", "HK1", "HK2", "HK3", "JK1", "JK2", "JK3", "ZZ"):
+        assert secret not in redact(
+            f"u?access_token={secret} X-Api-Key={secret} x-api-key: {secret} "
+            f'{{"apikey": "{secret}"}} (key={secret})'
+        )
+
+
 def test_serialization_warning_does_not_hide_db_outage(tmp_path, monkeypatch, caplog):
     with caplog.at_level(logging.WARNING, logger="nfogen.task_manager"):
         a = task_manager.submit("commit", "A", lambda h: h.done({"obj": object()}))
