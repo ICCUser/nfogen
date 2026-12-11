@@ -18,10 +18,9 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   correspondance seed, scan GapScan et
   synchronisation de la Bibliothèque y sont listés avec leur état
   (en attente, en cours, terminée, erreur, annulée, interrompue, non
-  conforme). Les
-  mises en scène et vérifications d'intégrité peuvent être annulées depuis
-  la page ; GapScan et la synchro Bibliothèque sont visibles mais pas
-  annulables d'ici. API : `GET /tasks` et `POST /tasks/{id}/cancel`
+  conforme). Toutes ces tâches peuvent être annulées depuis la page
+  (prévisualisations et correspondances seed comprises), sauf le scan
+  GapScan et la synchro Bibliothèque, visibles mais pas annulables d'ici. API : `GET /tasks` et `POST /tasks/{id}/cancel`
   (protégées par le token comme `/gapscan/*`).
 - **Historique persistant** : les tâches sont enregistrées dans la base
   SQLite (table `tasks`, migration automatique au démarrage). Une tâche en
