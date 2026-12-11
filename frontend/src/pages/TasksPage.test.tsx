@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -144,5 +144,54 @@ describe("TasksPage", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+  it("une reponse ancienne arrivee en retard n'ecrase pas des donnees plus recentes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let resolveFirst: (value: TasksResponse) => void = () => {};
+      const first = new Promise<TasksResponse>((resolve) => {
+        resolveFirst = resolve;
+      });
+      const newer: TasksResponse = {
+        ...RESPONSE,
+        active: [task({ id: "n1", title: "Nouvelle.Tache-TEAM" })],
+      };
+      vi.mocked(getTasks).mockReturnValueOnce(first).mockResolvedValue(newer);
+      render(<TasksPage />);
+
+      await vi.advanceTimersByTimeAsync(2100); // 2e interrogation, resolue tout de suite
+      expect(await screen.findByText("Nouvelle.Tache-TEAM")).toBeInTheDocument();
+
+      await act(async () => {
+        resolveFirst(RESPONSE); // la 1re reponse (plus ancienne) arrive en dernier
+        await first;
+      });
+
+      expect(screen.getByText("Nouvelle.Tache-TEAM")).toBeInTheDocument();
+      expect(screen.queryByText("Movie.2020.BluRay-TEAM")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pas d'actualisation apres annulation si la page est demontee", async () => {
+    vi.mocked(getTasks).mockResolvedValue(RESPONSE);
+    let resolveCancel: (value: { cancelled: boolean }) => void = () => {};
+    vi.mocked(cancelTask).mockReturnValue(
+      new Promise((resolve) => {
+        resolveCancel = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    const { unmount } = render(<TasksPage />);
+
+    const enCours = await screen.findByRole("region", { name: "En cours" });
+    await user.click(within(enCours).getByRole("button", { name: /Annuler/ }));
+    const callsBefore = vi.mocked(getTasks).mock.calls.length;
+    unmount();
+    resolveCancel({ cancelled: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(vi.mocked(getTasks).mock.calls.length).toBe(callsBefore);
   });
 });

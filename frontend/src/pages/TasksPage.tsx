@@ -217,15 +217,25 @@ export default function TasksPage() {
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [nowSec, setNowSec] = useState(() => Date.now() / 1000);
   const aliveRef = useRef(true);
+  // Numerotation des requetes : des interrogations peuvent se chevaucher
+  // (reseau lent, actualisation apres annulation) ; une reponse plus
+  // ancienne que la derniere appliquee est ignoree (jamais de retour en
+  // arriere de l'affichage).
+  const requestSeqRef = useRef(0);
+  const appliedSeqRef = useRef(0);
 
   async function refresh() {
+    const seq = ++requestSeqRef.current;
+    const isStale = () => !aliveRef.current || seq < appliedSeqRef.current;
     try {
       const next = await getTasks(RECENT_LIMIT);
-      if (!aliveRef.current) return;
+      if (isStale()) return;
+      appliedSeqRef.current = seq;
       setData(next);
       setPollError(null);
     } catch (err) {
-      if (!aliveRef.current) return;
+      if (isStale()) return;
+      appliedSeqRef.current = seq;
       setPollError(err instanceof Error ? err.message : "Erreur inattendue");
     } finally {
       if (aliveRef.current) setNowSec(Date.now() / 1000);
@@ -260,8 +270,10 @@ export default function TasksPage() {
       // serveur, la liste rafraichie reflete l'etat reel.
       if (aliveRef.current) setCancelError(err instanceof Error ? err.message : "Annulation impossible.");
     } finally {
-      if (aliveRef.current) setCancellingId(null);
-      refresh();
+      if (aliveRef.current) {
+        setCancellingId(null);
+        refresh(); // requete plus recente que les interrogations en vol : appliquee
+      }
     }
   }
 
