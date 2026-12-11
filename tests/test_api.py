@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import io
+import logging
 import threading
 import time
 import zipfile
@@ -3432,3 +3433,43 @@ def test_startup_survives_recover_failure(reload_api, monkeypatch):
     monkeypatch.setattr(task_manager, "recover", boom)
     with TestClient(mod.app) as client:
         assert client.get("/tasks").status_code == 200
+
+
+def test_startup_recover_failure_logs_exception_type(reload_api, monkeypatch, caplog):
+    from nfogen import task_manager
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+
+    def boom():
+        raise RuntimeError("base cassee SECRET-XYZ")
+
+    monkeypatch.setattr(task_manager, "recover", boom)
+    with caplog.at_level(logging.WARNING, logger="nfogen.api"):
+        with TestClient(mod.app):
+            pass
+    messages = [r.getMessage() for r in caplog.records if r.name == "nfogen.api"]
+    assert any("RuntimeError" in m for m in messages)
+    assert not any("SECRET-XYZ" in m for m in messages)
+
+
+def test_cancel_task_logs_runner_status_failure_at_debug(reload_api, monkeypatch, caplog):
+    from nfogen import task_manager
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    gate = threading.Event()
+    task_id = task_manager.submit("seed_match", "Long", lambda h: gate.wait(5))
+
+    def broken_status(_task_id):
+        raise ValueError("apikey=SECRET-XYZ")
+
+    monkeypatch.setattr(mod.seed_match_job_runner, "status", broken_status)
+    try:
+        client = TestClient(mod.app)
+        with caplog.at_level(logging.DEBUG, logger="nfogen.api"):
+            resp = client.post(f"/tasks/{task_id}/cancel")
+        assert resp.status_code == 200
+        records = [r for r in caplog.records if r.name == "nfogen.api"]
+        assert any(r.levelno == logging.DEBUG and "ValueError" in r.getMessage() for r in records)
+        assert not any("SECRET-XYZ" in r.getMessage() for r in records)
+    finally:
+        gate.set()

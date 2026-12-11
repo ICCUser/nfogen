@@ -711,9 +711,11 @@ def _recover_interrupted_tasks() -> None:
     Bibliotheque (declaree apres) et ne doit jamais empecher le demarrage."""
     try:
         task_manager.recover()
-    except Exception:
-        logging.getLogger("nfogen.api").warning(
-            "Reprise des taches interrompues en echec, demarrage poursuivi."
+    except Exception as exc:
+        # Type seul : le message pourrait contenir un chemin ou un secret.
+        logger.warning(
+            "Reprise des taches interrompues en echec (%s), demarrage poursuivi.",
+            type(exc).__name__,
         )
 
 
@@ -777,8 +779,13 @@ def cancel_task_route(task_id: str) -> dict[str, bool]:
     if runner is not None:
         try:
             runner.status(task_id)  # reconcilie l'etat metier avec le registre
-        except Exception:
-            pass
+        except Exception as exc:
+            # Annulation deja enregistree : la reconciliation se refera au
+            # prochain status(). Type seul (le message peut contenir un secret).
+            logger.debug(
+                "Reconciliation apres annulation de %s en echec : %s",
+                task_id, type(exc).__name__,
+            )
     return {"cancelled": True}
 
 
