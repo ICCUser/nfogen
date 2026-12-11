@@ -46,7 +46,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accounts, db, engine, profile_store, task_manager, tracker_pacer
+from . import __version__, accounts, db, engine, profile_store, task_manager, tracker_pacer
 from .accounts import AccountsError
 from .profile_store import ProfileStoreError
 from .tracker_pacer import TrackerBusy
@@ -57,6 +57,7 @@ from .tracker_pacer import TrackerBusy
 try:
     from . import (
         commit_job_runner,
+        dashboard,
         gapscan,
         gapscan_config_store,
         gapscan_library,
@@ -88,6 +89,11 @@ if not logging.getLogger().handlers:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 logging.getLogger("nfogen").setLevel(getattr(logging, _LOG_LEVEL, logging.INFO))
+# httpx journalise chaque requete en INFO avec l'URL complete, donc les cles
+# passees en parametre (?apikey= Torznab/C411, ?api_key= TMDB) : jamais en
+# dessous de WARNING, quel que soit NFOGEN_LOG_LEVEL.
+for _noisy in ("httpx", "httpcore"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 _API_TOKEN = os.environ.get("NFOGEN_API_TOKEN")
 _CORS_ORIGINS = [o.strip() for o in os.environ.get("NFOGEN_CORS_ORIGINS", "").split(",") if o.strip()]
@@ -212,7 +218,7 @@ print(
 
 app = FastAPI(
     title="nfogen",
-    version="0.1.0",
+    version=__version__,
     description="Generation de fichiers NFO basee sur des profils.",
 )
 
@@ -763,6 +769,13 @@ def list_tasks_route(recent: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
         "recent": [_task_payload(t) for t in data["recent"]],
         "pacers": tracker_pacer.all_status(),
     }
+
+
+@app.get("/dashboard", dependencies=[Depends(require_token)])
+def dashboard_route() -> dict[str, Any]:
+    """Tableau de bord d'administration (voir nfogen/dashboard.py)."""
+    _require_gapscan_available()
+    return dashboard.build()
 
 
 @app.post("/tasks/{task_id}/cancel", dependencies=[Depends(require_token)])

@@ -36,14 +36,24 @@ def _wait_for_background_scan(timeout: float = 10.0) -> None:
         time.sleep(0.01)
 
 
+def _reset_dashboard() -> None:
+    try:
+        from nfogen import dashboard
+    except ImportError:  # extra gapscan absent
+        return
+    dashboard.reset_for_tests()
+
+
 @pytest.fixture(autouse=True)
 def _isolated_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("NFOGEN_DATA_DIR", str(tmp_path / "data"))
     db.reset_for_tests()
     tracker_pacer.reset_for_tests()
     task_manager.reset_for_tests()
+    _reset_dashboard()
     yield
     _wait_for_background_scan()
     db.reset_for_tests()
     tracker_pacer.reset_for_tests()
     task_manager.reset_for_tests()
+    _reset_dashboard()

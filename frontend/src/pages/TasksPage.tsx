@@ -1,46 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Gauge, PauseCircle } from "lucide-react";
 import { cancelTask, getTasks } from "../api/client";
-import type { PacerStatus, Task, TaskKind, TaskState, TasksResponse } from "../api/types";
+import type { PacerStatus, Task, TasksResponse } from "../api/types";
 import Button from "../components/Button";
 import InlineBanner from "../components/InlineBanner";
 import PageToolbar from "../components/PageToolbar";
 import ProgressBar from "../components/ProgressBar";
 import { formatTransfer } from "../lib/transfer";
+import { KIND_LABELS, STATE_BADGE_CLASS, STATE_LABELS } from "../lib/taskLabels";
 
 const POLL_MS = 2000;
 const RECENT_LIMIT = 50;
-
-const KIND_LABELS: Record<TaskKind, string> = {
-  gapscan: "Scan GapScan",
-  library_sync: "Synchro Bibliothèque",
-  upload_preview: "Prévisualisation",
-  commit: "Mise en scène",
-  integrity: "Vérification d'intégrité",
-  seed_match: "Correspondance seed",
-};
-
-const STATE_LABELS: Record<TaskState, string> = {
-  queued: "en attente",
-  running: "en cours",
-  done: "terminée",
-  error: "erreur",
-  cancelled: "annulée",
-  interrupted: "interrompue",
-  mismatch: "non conforme",
-};
-
-// Correspondance validee sur maquette (2026-12-10) -- jetons du theme
-// uniquement (index.css), le mode sombre suit automatiquement.
-const STATE_BADGE_CLASS: Record<TaskState, string> = {
-  queued: "bg-surface-2 text-ink-dim",
-  running: "bg-accent/15 text-accent-ink",
-  done: "bg-good-bg text-good",
-  error: "bg-crit-bg text-crit",
-  cancelled: "bg-surface-2 text-ink-dim",
-  interrupted: "bg-surface-2 text-ink-dim",
-  mismatch: "bg-warn-bg text-warn",
-};
 
 /** Etapes remontees par les runners (handle.progress) -- jamais de
  * libelle brut affiche quand une traduction existe. */

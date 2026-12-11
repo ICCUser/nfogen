@@ -22,6 +22,19 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   (prévisualisations et correspondances seed comprises), sauf le scan
   GapScan et la synchro Bibliothèque, visibles mais pas annulables d'ici. API : `GET /tasks` et `POST /tasks/{id}/cancel`
   (protégées par le token comme `/gapscan/*`).
+- **Tableau de bord** (`/tableau-de-bord`, première entrée de la
+  navigation ; API `GET /dashboard`, protégée par le token) :
+  - état de Radarr, Sonarr, qBittorrent, C411 et TMDB ;
+  - envois et mises en scène des 7 derniers jours, avec le taux de
+    réussite des mises en scène et l'écart avec la semaine d'avant ;
+  - titres manquants du dernier scan GapScan et file à seeder ;
+  - envois par jour sur 14 jours ;
+  - espace libre du dossier de staging, taille de la base, tâches en cours
+    et 5 dernières erreurs.
+
+  Les vérifications réseau sont faites en parallèle (5 s max chacune) et
+  gardées 60 s en cache. C411 n'est jamais interrogé : son état vient du
+  régulateur de requêtes. Les erreurs sont résumées sans URL ni clé.
 - **Débit et temps restant pendant la mise en scène** : quand le média est
   copié vers le dossier de staging, la progression affiche aussi les
   tailles, le débit lissé sur quelques secondes et le temps restant
@@ -49,7 +62,18 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   erreur 5xx puis récupère progressivement. Une requête interactive
   (envoi, brouillon) qui n'obtient pas de créneau en 30 s reçoit un HTTP
   503 « tracker occupé ».
+- La version affichée par l'API (`/docs`, tableau de bord) est maintenant
+  la vraie version de nfogen ; elle restait à 0.1.0.
+- Barre de navigation du bas sur téléphone : libellé court « Biblio »,
+  pour que les sept entrées tiennent sur un écran de 375 px.
 - Aucune nouvelle variable d'environnement ni nouvelle dépendance.
+
+### Sécurité
+
+- Les lignes de journal « HTTP Request » de la bibliothèque httpx ne sont
+  plus écrites. Elles contenaient l'URL complète des requêtes, donc la clé
+  Torznab/C411 (`?apikey=`) et la clé TMDB (`?api_key=`). Ces journaux
+  restent filtrés au niveau WARNING, quel que soit `NFOGEN_LOG_LEVEL`.
 
 ## [2.2.0] - 2026-12-10
 

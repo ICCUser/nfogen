@@ -19,6 +19,7 @@ import type {
   SeedQueueEntry,
   SendToTrackerResult,
   TasksResponse,
+  DashboardResponse,
   TemplatesDocument,
   UploadPrepFile,
   UploadPreviewJob,
@@ -640,6 +641,11 @@ export function sendToTracker(params: {
 export function getTasks(recent?: number): Promise<TasksResponse> {
   const query = recent === undefined ? "" : `?recent=${encodeURIComponent(String(recent))}`;
   return request<TasksResponse>(`/tasks${query}`);
+}
+
+/** Tableau de bord d'administration (services, stats, stockage, erreurs). */
+export function getDashboard(): Promise<DashboardResponse> {
+  return request<DashboardResponse>("/dashboard");
 }
 
 /** 404 : tache inconnue ou deja terminee ; 409 : non annulable ici. */

@@ -1,6 +1,7 @@
 import { Route, Routes, useLocation } from "react-router-dom";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Sidebar from "./components/Sidebar";
+import DashboardPage from "./pages/DashboardPage";
 import GeneratePage from "./pages/GeneratePage";
 import LibraryPage from "./pages/LibraryPage";
 import ProfilesListPage from "./pages/ProfilesListPage";
@@ -66,6 +67,7 @@ function AppShell() {
               <Route path="/seed-queue" element={<SeedQueuePage />} />
               {/* "/taches" : l'API sert deja GET /tasks (repli SPA masque au rechargement). */}
               <Route path="/taches" element={<TasksPage />} />
+              <Route path="/tableau-de-bord" element={<DashboardPage />} />
             </Routes>
           </ErrorBoundary>
         </main>

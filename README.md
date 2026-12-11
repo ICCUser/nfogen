@@ -561,6 +561,13 @@ page **Réglages** du frontend (stockée dans `nfogen.db`, aucune variable
 requise), ou par variables d'environnement en lecture seule sinon (voir [`.env.example`](.env.example)). Endpoints
 `/gapscan/*` protégés comme `/profiles/store*`.
 
+**Tableau de bord (2.3.0)** — la page **Tableau de bord**
+(`/tableau-de-bord` ; API `GET /dashboard`, protégée par le token) montre
+l'état des services (Radarr, Sonarr, qBittorrent, C411, TMDB), les chiffres
+des 7 derniers jours, les envois par jour sur 14 jours, l'espace du dossier
+de staging et les dernières erreurs. Les services sont vérifiés au plus une
+fois par minute ; C411 n'est jamais interrogé par cette page.
+
 **Tâches et cadence tracker (2.3.0)** — la page **Tâches** (`/taches`,
 compteur dans la barre latérale ; API `GET /tasks` et
 `POST /tasks/{id}/cancel`, protégées par le token) liste mises en scène,

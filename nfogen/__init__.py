@@ -13,7 +13,9 @@ from .registry import (
     register_validator,
 )
 
-__version__ = "0.1.0"
+# Garder en phase avec pyproject.toml et frontend/package.json a chaque version
+# (les metadonnees d'un venv installe en mode editable peuvent etre perimees).
+__version__ = "2.3.0"
 __all__ = [
     "generate",
     "detect_category",

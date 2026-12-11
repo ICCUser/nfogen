@@ -536,3 +536,55 @@ export interface TasksResponse {
   recent: Task[];
   pacers: Record<string, PacerStatus>;
 }
+
+/** GET /dashboard (nfogen/dashboard.py) -- tableau de bord d'administration. */
+export type ServiceState = "ok" | "degraded" | "error" | "unconfigured";
+
+export interface DashboardService {
+  id: "radarr" | "sonarr" | "qbittorrent" | "c411" | "tmdb";
+  label: string;
+  state: ServiceState;
+  /** Phrase courte deja en francais, jamais d'URL ni de cle. */
+  detail: string;
+  checked_at: number | null;
+}
+
+export interface DashboardStats {
+  sent_7d: number;
+  sent_prev_7d: number;
+  committed_7d: number;
+  commit_success_7d: { done: number; failed: number };
+  gapscan_missing: number | null;
+  gapscan_saved_at: number | null;
+  seed_queue: number;
+  /** 14 jours, le plus ancien d'abord ; `date` au format AAAA-MM-JJ. */
+  sent_per_day: { date: string; count: number }[];
+}
+
+export interface DashboardStorage {
+  staging_dir_configured: boolean;
+  staging_dir_exists: boolean;
+  staging_free: number | null;
+  staging_total: number | null;
+  db_bytes: number | null;
+}
+
+export interface DashboardError {
+  id: string;
+  kind: TaskKind;
+  title: string;
+  state: TaskState;
+  finished_at: number | null;
+  error: string | null;
+}
+
+export interface DashboardResponse {
+  version: string;
+  started_at: number;
+  generated_at: number;
+  services: DashboardService[];
+  stats: DashboardStats;
+  storage: DashboardStorage;
+  tasks: { running: number; queued: number };
+  recent_errors: DashboardError[];
+}
