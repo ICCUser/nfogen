@@ -26,6 +26,7 @@ from . import (
     gapscan_runner,
     tracker_pacer,
     tracker_profile,
+    transfer_rate,
     upload_history_store,
 )
 from .c411_upload_client import C411UploadClient, C411UploadError
@@ -567,6 +568,7 @@ def commit_upload(
     radarr_movie_id: Optional[int] = None,
     sonarr_series_id: Optional[int] = None,
     season_number: Optional[int] = None,
+    on_transfer: Optional[Callable[[dict[str, Any]], None]] = None,
 ) -> CommitResult:
     """Met en scene (hardlink/copie, `file_staging.py`) et genere le
     `.torrent` (`torrent_builder.py`) pour UN groupe deja propose par
@@ -581,6 +583,9 @@ def commit_upload(
     (pieces_done, pieces_total) en pourcentages 0-100 relayes a
     on_progress(step_name, percent). Omis : comportement 100% synchrone
     inchange (aucun test existant ne casse).
+
+    `on_transfer` (optionnel) : recoit pendant l'etape `staging` les octets
+    copies, le total, le debit et le temps restant (voir transfer_rate.py).
 
     `media_type`/`radarr_movie_id`/`sonarr_series_id`/`season_number`
     (AUTOMATION.md, sous-projet 8, tous optionnels) : decident si un
@@ -603,10 +608,16 @@ def commit_upload(
     already_processed = history_key is not None and upload_history_store.is_processed(history_key)
     overwrite = not already_processed
 
+    meter = transfer_rate.TransferMeter()
+
     def _staging_progress(done: int, total: int) -> None:
+        if on_transfer:
+            on_transfer(meter.update(done, total))
         if on_progress:
             pct = (done / total * 100) if total else 100.0
             on_progress("staging", pct)
+
+    staging_hook = _staging_progress if (on_progress or on_transfer) else None
 
     try:
         if len(files) == 1:
@@ -614,7 +625,7 @@ def commit_upload(
             validate_staged_path(staged_path)
             file_staging.stage_file(
                 files[0].source_path, staged_path,
-                on_progress=_staging_progress if on_progress else None, cancel_event=cancel_event,
+                on_progress=staging_hook, cancel_event=cancel_event,
                 overwrite=overwrite, manifest_dir=staging_dir,
             )
             raw_text = extract.extract_video_text(Path(staged_path))
@@ -625,7 +636,7 @@ def commit_upload(
                 validate_staged_path(str(Path(target_dir) / f.staged_name))
             file_staging.stage_files(
                 [f.source_path for f in files], target_dir, [f.staged_name for f in files],
-                on_progress=_staging_progress if on_progress else None, cancel_event=cancel_event,
+                on_progress=staging_hook, cancel_event=cancel_event,
                 overwrite=overwrite, manifest_dir=staging_dir,
             )
             staged_path = target_dir

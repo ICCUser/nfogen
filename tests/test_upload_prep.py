@@ -2,6 +2,7 @@
 (`nfogen/upload_prep.py`, AUTOMATION.md sous-projet 4)."""
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path as _Path
 from unittest.mock import patch
@@ -664,6 +665,31 @@ def test_commit_upload_reports_progress_through_all_three_steps(tmp_path, monkey
     assert "generating_nfo" in steps_seen
     assert steps_seen[-1] == "building_torrent"
     assert calls[-1][1] == 100.0  # 100% a la toute fin de la derniere etape
+
+
+def test_commit_upload_reports_transfer_during_staging(tmp_path, monkeypatch):
+    staging_dir = tmp_path / "staging"
+    staging_dir.mkdir()
+    monkeypatch.setattr(
+        "nfogen.upload_prep.gapscan_config_store.effective_staging_dir", lambda: str(staging_dir)
+    )
+    monkeypatch.setattr(
+        "nfogen.upload_prep.gapscan_config_store.effective_tracker_announce_url",
+        lambda profile: "https://c411.example/announce/abc123",
+    )
+    monkeypatch.setattr(
+        "nfogen.upload_prep.extract.extract_video_text", lambda path: "General\nFormat : Matroska\n"
+    )
+    source = _make_source(tmp_path, "source.mkv")
+    size = os.path.getsize(source)
+    files = [ProposedFile(source_path=source, staged_name="Movie.2020.1080p.x264-TEAM.mkv")]
+    transfers: list[dict] = []
+
+    commit_upload("Movie.2020.1080p.x264-TEAM", files, on_transfer=transfers.append)
+
+    assert transfers, "on_transfer doit etre appele pendant la mise en scene"
+    assert transfers[-1]["bytes_done"] == size and transfers[-1]["bytes_total"] == size
+    assert set(transfers[-1]) == {"bytes_done", "bytes_total", "rate_bps", "eta_seconds"}
 
 
 def test_commit_upload_without_hooks_behaves_exactly_as_before(tmp_path, monkeypatch):

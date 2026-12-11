@@ -27,6 +27,7 @@ import type {
 } from "../api/types";
 import { useProfile } from "../useProfile";
 import Button from "./Button";
+import { formatTransfer } from "../lib/transfer";
 
 const STEP_LABELS: Record<string, string> = {
   queued: "En attente",
@@ -474,6 +475,7 @@ export default function UploadPrepPanel({
                 <span>
                   {STEP_LABELS[commitJobs[index].state] ?? commitJobs[index].state} —{" "}
                   {Math.round(commitJobs[index].percent)}%
+                  {commitJobs[index].transfer && ` · ${formatTransfer(commitJobs[index].transfer!)}`}
                 </span>
                 <Button variant="link-danger" onClick={() => handleCancel(index)}>
                   Annuler

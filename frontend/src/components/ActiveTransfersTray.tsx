@@ -3,6 +3,7 @@ import { cancelCommitJob, listCommitJobs } from "../api/client";
 import type { CommitJob } from "../api/types";
 import ProgressBar from "./ProgressBar";
 import Button from "./Button";
+import { formatTransfer } from "../lib/transfer";
 
 const STEP_LABELS: Record<string, string> = {
   queued: "En attente",
@@ -84,6 +85,7 @@ export default function ActiveTransfersTray() {
           <ProgressBar value={job.percent} label={`Transfert ${job.release_name}`} size="sm" />
           <p className="text-xs text-ink-dim">
             {STEP_LABELS[job.state] ?? job.state} — {Math.round(job.percent)}%
+            {job.transfer && ` · ${formatTransfer(job.transfer)}`}
           </p>
         </div>
       ))}

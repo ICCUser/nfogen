@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from nfogen import commit_job_runner, upload_history_store
+from nfogen import commit_job_runner, task_manager, upload_history_store
 from nfogen.cancellation import OperationCancelled
 from nfogen.upload_prep import CommitResult, ProposedFile
 
@@ -104,6 +104,33 @@ def test_on_progress_updates_job_state_and_percent(monkeypatch):
     release_gate.set()
     final = _wait_until_terminal(job_id)
     assert final["state"] == "done"
+
+
+def test_transfer_is_exposed_during_staging_only(monkeypatch):
+    _stub_resolve_staging_config(monkeypatch)
+    in_staging = threading.Event()
+    gate = threading.Event()
+    transfer = {"bytes_done": 5, "bytes_total": 10, "rate_bps": 2.0, "eta_seconds": 2.5}
+
+    def fake_commit_upload(release_name, files, profile, on_progress=None, on_transfer=None,
+                           cancel_event=None, **kwargs):
+        on_transfer(transfer)
+        on_progress("staging", 50.0)
+        in_staging.set()
+        gate.wait(timeout=5)
+        on_progress("generating_nfo", 0.0)
+        return CommitResult(release_name=release_name, staged_path="p", torrent_path="t", nfo_path="n")
+
+    monkeypatch.setattr("nfogen.commit_job_runner.upload_prep.commit_upload", fake_commit_upload)
+
+    job_id = commit_job_runner.start("X", FILES)
+    assert in_staging.wait(timeout=5)
+    assert commit_job_runner.status(job_id)["transfer"] == transfer
+    assert task_manager.get(job_id)["transfer"] == transfer
+    gate.set()
+    final = _wait_until_terminal(job_id)
+    assert final["state"] == "done"
+    assert final["transfer"] is None
 
 
 # --------------------------------------------------------------------------- #

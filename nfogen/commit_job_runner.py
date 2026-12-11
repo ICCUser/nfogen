@@ -45,6 +45,8 @@ class JobProgress:
     finished_at: Optional[float] = None
     error: Optional[str] = None
     result: Optional[dict[str, Any]] = None
+    # Octets copies / debit / temps restant pendant `staging` (transfer_rate.py).
+    transfer: Optional[dict[str, Any]] = None
 
 
 _lock = threading.Lock()
@@ -122,18 +124,25 @@ def _run(
     job_id = handle.id
     _mark_started(job_id)
 
+    last_transfer: dict[str, Any] = {}
+
+    def on_transfer(transfer: dict[str, Any]) -> None:
+        last_transfer["value"] = transfer
+
     def on_progress(step: str, percent: float) -> None:
+        transfer = last_transfer.pop("value", None) if step == "staging" else None
         with _lock:
             job = _jobs.get(job_id)
             if job is not None:
                 job.state = JobState(step)
                 job.percent = percent
-        handle.progress(step, percent)
+                job.transfer = transfer
+        handle.progress(step, percent, transfer=transfer)
 
     try:
         result = upload_prep.commit_upload(
             release_name, files, profile, on_progress=on_progress,
-            cancel_event=handle.cancel_event,
+            on_transfer=on_transfer, cancel_event=handle.cancel_event,
             media_type=media_type, radarr_movie_id=radarr_movie_id,
             sonarr_series_id=sonarr_series_id, season_number=season_number,
         )
@@ -158,12 +167,14 @@ def _run(
             job.percent = 100.0
             job.result = dict(summary)
             job.finished_at = time.time()
+            job.transfer = None
         handle.done(summary)
     except OperationCancelled:
         with _lock:
             job = _jobs[job_id]
             job.state = JobState.CANCELLED
             job.finished_at = time.time()
+            job.transfer = None
         handle.cancelled()
     except Exception as exc:  # noqa: BLE001 -- toute erreur -> etat "error", jamais un thread qui meurt en silence
         with _lock:
@@ -171,6 +182,7 @@ def _run(
             job.state = JobState.ERROR
             job.error = str(exc)
             job.finished_at = time.time()
+            job.transfer = None
         handle.fail(str(exc))
 
 
@@ -179,6 +191,7 @@ def _serialize(job: JobProgress) -> dict[str, Any]:
         "job_id": job.job_id, "release_name": job.release_name, "state": job.state.value,
         "percent": job.percent, "started_at": job.started_at, "finished_at": job.finished_at,
         "error": job.error, "result": job.result,
+        "transfer": None if job.transfer is None else dict(job.transfer),
     }
 
 
@@ -242,4 +255,5 @@ def cancel(job_id: str) -> bool:
             if job.state is JobState.QUEUED:
                 job.state = JobState.CANCELLED
                 job.finished_at = time.time()
+                job.transfer = None
     return True

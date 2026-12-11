@@ -70,6 +70,22 @@ describe("TasksPage", () => {
     expect(screen.queryByText("queued")).not.toBeInTheDocument();
   });
 
+  it("affiche taille, debit et temps restant pendant la copie", async () => {
+    const MB = 1024 * 1024;
+    vi.mocked(getTasks).mockResolvedValue({
+      ...RESPONSE,
+      active: [task({
+        id: "a2", title: "Copie.2024-TEAM", step: "staging", percent: 42,
+        transfer: { bytes_done: 420 * MB, bytes_total: 1000 * MB, rate_bps: 58 * MB, eta_seconds: 10 },
+      })],
+    });
+    render(<TasksPage />);
+
+    expect(
+      await screen.findByText(/Mise en scène — 42% · 420,0 Mo \/ 1000,0 Mo · 58,0 Mo\/s · reste ~10 s/),
+    ).toBeInTheDocument();
+  });
+
   it("une tache interrompue affiche « interrompue » et son message", async () => {
     vi.mocked(getTasks).mockResolvedValue(RESPONSE);
     render(<TasksPage />);

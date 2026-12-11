@@ -64,7 +64,7 @@ def test_submit_runs_and_marks_done_with_result():
     assert task["started_at"] is not None and task["finished_at"] is not None
     assert set(task) == {
         "id", "kind", "title", "state", "step", "percent", "created_at",
-        "started_at", "finished_at", "error", "result",
+        "started_at", "finished_at", "error", "result", "transfer",
     }
     _wait_db_state(task_id, "done")
 
@@ -467,3 +467,17 @@ def test_serialization_warning_does_not_hide_db_outage(tmp_path, monkeypatch, ca
     assert len(warnings) == 2
     assert sum("serialisable" in m for m in warnings) == 1
     assert sum("memoire seule" in m for m in warnings) == 1
+
+
+def test_transfer_is_memory_only_and_cleared_at_the_end():
+    transfer = {"bytes_done": 5, "bytes_total": 10, "rate_bps": 2.0, "eta_seconds": 2.5}
+    with task_manager.track("commit", "Copie") as handle:
+        handle.progress("staging", 50.0, transfer=transfer)
+        assert task_manager.get(handle.id)["transfer"] == transfer
+        listed = task_manager.list_tasks()["active"]
+        assert [t["transfer"] for t in listed if t["id"] == handle.id] == [transfer]
+        handle.progress("generating_nfo", 0.0)
+        assert task_manager.get(handle.id)["transfer"] is None
+        handle.progress("staging", 60.0, transfer=transfer)
+    assert "transfer" not in _db_row(handle.id).keys()
+    assert task_manager.get(handle.id)["transfer"] is None

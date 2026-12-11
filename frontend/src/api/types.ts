@@ -392,6 +392,15 @@ export type CommitJobState =
   | "error"
   | "cancelled";
 
+/** Copie en cours pendant l'etape `staging` (nfogen/transfer_rate.py).
+ * `rate_bps`/`eta_seconds` : null tant que le serveur ne les connait pas. */
+export interface TransferInfo {
+  bytes_done: number;
+  bytes_total: number;
+  rate_bps: number | null;
+  eta_seconds: number | null;
+}
+
 export interface CommitJob {
   job_id: string;
   release_name: string;
@@ -402,6 +411,8 @@ export interface CommitJob {
   finished_at: number | null;
   error: string | null;
   result: UploadCommitResult | null;
+  /** Present seulement pendant la copie (etape `staging`). */
+  transfer?: TransferInfo | null;
 }
 
 /** POST /gapscan/verify-integrity + GET /gapscan/integrity-jobs/{id}
@@ -504,6 +515,8 @@ export interface Task {
   finished_at: number | null;
   error: string | null;
   result: unknown;
+  /** Copie en cours (taches actives seulement, jamais persiste). */
+  transfer?: TransferInfo | null;
   cancellable: boolean;
 }
 

@@ -6,6 +6,7 @@ import Button from "../components/Button";
 import InlineBanner from "../components/InlineBanner";
 import PageToolbar from "../components/PageToolbar";
 import ProgressBar from "../components/ProgressBar";
+import { formatTransfer } from "../lib/transfer";
 
 const POLL_MS = 2000;
 const RECENT_LIMIT = 50;
@@ -149,6 +150,7 @@ function TaskRow({
           <p className="text-xs text-ink-dim">
             {step ?? "En cours"}
             {task.percent !== null && ` — ${Math.round(task.percent)}%`}
+            {task.transfer && ` · ${formatTransfer(task.transfer)}`}
           </p>
         </div>
       )}

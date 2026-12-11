@@ -22,6 +22,14 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   (prévisualisations et correspondances seed comprises), sauf le scan
   GapScan et la synchro Bibliothèque, visibles mais pas annulables d'ici. API : `GET /tasks` et `POST /tasks/{id}/cancel`
   (protégées par le token comme `/gapscan/*`).
+- **Débit et temps restant pendant la mise en scène** : quand le média est
+  copié vers le dossier de staging, la progression affiche aussi les
+  tailles, le débit lissé sur quelques secondes et le temps restant
+  (`42 % · 1,2 Go / 2,8 Go · 85,0 Mo/s · reste ~20 s`), dans le bandeau des
+  transferts, le panneau de mise en scène et la page Tâches. Champ
+  `transfer` dans `GET /gapscan/commit-jobs/{id}` et `GET /tasks` (tâches
+  actives seulement, jamais enregistré en base). Un lien dur, instantané,
+  n'affiche que les tailles.
 - **Historique persistant** : les tâches sont enregistrées dans la base
   SQLite (table `tasks`, migration automatique au démarrage). Une tâche en
   cours ou en attente au moment d'un redémarrage apparaît « interrompue »

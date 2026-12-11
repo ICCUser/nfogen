@@ -67,6 +67,7 @@ class _Task:
         "id", "kind", "title", "state", "step", "percent", "created_at",
         "started_at", "finished_at", "error", "result", "queue", "target",
         "cancel_event", "generation", "last_write", "write_lock", "persisted",
+        "transfer",
     )
 
     def __init__(self, task_id: str, kind: str, title: str, queue: Optional[str],
@@ -77,6 +78,9 @@ class _Task:
         self.state = QUEUED
         self.step: Optional[str] = None
         self.percent: Optional[float] = None
+        # Debit de copie en cours (transfer_rate.py) : memoire seulement,
+        # jamais ecrit en base, vide des que la tache change d'etape ou finit.
+        self.transfer: Optional[dict[str, Any]] = None
         self.created_at = time.time()
         self.started_at: Optional[float] = None
         self.finished_at: Optional[float] = None
@@ -100,6 +104,7 @@ class _Task:
             "created_at": self.created_at, "started_at": self.started_at,
             "finished_at": self.finished_at, "error": self.error,
             "result": _copy_result(self.result),
+            "transfer": None if self.transfer is None else dict(self.transfer),
         }
 
 
@@ -223,6 +228,7 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     data = {name: row[name] for name in _FIELDS}
     data["result"] = _decode_result(data["result"])
     data["error"] = _redact_optional(data["error"])
+    data["transfer"] = None  # jamais persiste
     return data
 
 
@@ -276,7 +282,8 @@ class TaskHandle:
         self.id: str = task.id
         self.cancel_event: threading.Event = task.cancel_event
 
-    def progress(self, step: Optional[str], percent: Optional[float]) -> None:
+    def progress(self, step: Optional[str], percent: Optional[float],
+                 transfer: Optional[dict[str, Any]] = None) -> None:
         try:
             task = self._task
             with _lock:
@@ -284,6 +291,7 @@ class TaskHandle:
                     return
                 task.step = step
                 task.percent = None if percent is None else float(percent)
+                task.transfer = None if transfer is None else dict(transfer)
                 due = time.monotonic() - task.last_write >= _PROGRESS_INTERVAL
                 if due:
                     task.last_write = time.monotonic()
@@ -324,6 +332,7 @@ def _finish(task: _Task, state: str, *, result: Any = None, error: Optional[str]
             task.error = _redact_optional(error)
             task.finished_at = time.time()
             task.target = None
+            task.transfer = None
         _persist(task)
         with _lock:
             if task.persisted and _tasks.get(task.id) is task:
