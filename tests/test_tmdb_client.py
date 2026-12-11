@@ -175,3 +175,33 @@ def test_get_localized_title_movie_and_tv():
 def test_get_localized_title_none_when_empty():
     client = _client(lambda request: httpx.Response(200, json={"title": ""}))
     assert client.get_localized_title(1, "movie") is None
+
+
+READ_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ4In0.c2lnbmF0dXJl"
+
+
+def test_read_access_token_is_sent_as_bearer_header_never_in_url():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "api_key" not in request.url.params
+        assert READ_TOKEN not in str(request.url)
+        assert request.headers["Authorization"] == f"Bearer {READ_TOKEN}"
+        return httpx.Response(200, json=MOVIE_RESPONSE)
+
+    client = TMDBClient(api_key=READ_TOKEN, http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert client.get_movie_extra(603).country == "United States of America"
+
+
+def test_v3_key_stays_a_query_parameter_without_auth_header():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["api_key"] == "test-key"
+        assert "Authorization" not in request.headers
+        return httpx.Response(200, json=MOVIE_RESPONSE)
+
+    _client(handler).get_movie_extra(603)
+
+
+def test_error_message_never_contains_the_key():
+    client = _client(lambda request: httpx.Response(401))
+    with pytest.raises(TMDBError) as excinfo:
+        client.get_movie_extra(603)
+    assert "test-key" not in str(excinfo.value)

@@ -70,6 +70,11 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ### Sécurité
 
+- Une clé TMDB au format « jeton de lecture » (v4, `eyJ…`) est maintenant
+  envoyée en en-tête `Authorization: Bearer`. TMDB la refusait (HTTP 401)
+  quand elle était passée dans l'adresse : les synopsis, pays et notes
+  TMDB ne remontaient plus. Les clés v3 classiques ne changent pas.
+  La clé n'apparaît plus dans les messages d'erreur TMDB.
 - Les lignes de journal « HTTP Request » de la bibliothèque httpx ne sont
   plus écrites. Elles contenaient l'URL complète des requêtes, donc la clé
   Torznab/C411 (`?apikey=`) et la clé TMDB (`?api_key=`). Ces journaux

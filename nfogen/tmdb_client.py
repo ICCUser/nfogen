@@ -1,4 +1,5 @@
-"""Client pour l'API TMDB (v3, auth par parametre `api_key`), lecture
+"""Client pour l'API TMDB (v3 ; cle v3 en parametre `api_key`, jeton de
+lecture v4 en en-tete `Authorization: Bearer`, voir `auth_for`), lecture
 seule -- complete Radarr/Sonarr pour les champs absents des deux API
 (confirme par des dumps reels, voir docs/superpowers/specs/
 2026-09-07-template-charte-tmdb-design.md) : pays de production,
@@ -20,6 +21,20 @@ from typing import Any, Optional
 import httpx
 
 _BASE_URL = "https://api.themoviedb.org/3"
+
+
+def is_read_access_token(key: str) -> bool:
+    """Jeton de lecture TMDB (v4, un JWT "eyJ...a.b.c") plutot qu'une cle v3
+    de 32 caracteres. TMDB refuse un jeton passe en `?api_key=` (HTTP 401,
+    constate en production le 2026-12-11) mais l'accepte en en-tete."""
+    return key.startswith("eyJ") and key.count(".") == 2
+
+
+def auth_for(key: str) -> tuple[dict[str, str], dict[str, str]]:
+    """`(params, headers)` d'authentification TMDB pour cette cle."""
+    if is_read_access_token(key):
+        return {}, {"Authorization": f"Bearer {key}"}
+    return {"api_key": key}, {}
 
 
 class TMDBError(RuntimeError):
@@ -61,12 +76,15 @@ class TMDBClient:
 
     def _get(self, path: str, **extra_params: str) -> dict[str, Any]:
         try:
+            auth_params, auth_headers = auth_for(self._api_key)
             response = self._client.get(
-                f"{_BASE_URL}{path}", params={"api_key": self._api_key, **extra_params}
+                f"{_BASE_URL}{path}", params={**auth_params, **extra_params}, headers=auth_headers
             )
             response.raise_for_status()
         except httpx.HTTPError as exc:
-            raise TMDBError(f"Appel TMDB échoué ({path}) : {exc}") from exc
+            # httpx met l'URL complete (donc ?api_key=) dans certains messages.
+            detail = str(exc).replace(self._api_key, "<cle redigee>")
+            raise TMDBError(f"Appel TMDB échoué ({path}) : {detail}") from exc
         return response.json()
 
     def _overview_localized(self, path: str, language: str) -> Optional[str]:

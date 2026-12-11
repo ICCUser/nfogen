@@ -240,3 +240,13 @@ def test_library_count_uses_french_thousands_separator(monkeypatch):
     _transport(monkeypatch, lambda r: httpx.Response(200))
     monkeypatch.setattr(dashboard, "_library_counts", lambda: {"movie": 1240, "series": 3})
     assert _by_id(dashboard.services())["radarr"]["detail"] == "OK · 1 240 films"
+
+
+def test_tmdb_read_token_checked_with_bearer_header(monkeypatch):
+    token = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ4In0.c2ln"
+    _configure(monkeypatch, radarr=False, tmdb=True)
+    monkeypatch.setattr("nfogen.dashboard.gapscan_config_store.effective_tmdb_api_key", lambda: token)
+    calls = _transport(monkeypatch, lambda r: httpx.Response(200))
+    assert _by_id(dashboard.services())["tmdb"]["state"] == "ok"
+    assert calls[0].headers["Authorization"] == f"Bearer {token}"
+    assert "api_key" not in calls[0].url.params

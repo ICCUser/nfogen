@@ -34,6 +34,7 @@ from . import (
     gapscan_results_store,
     library_inventory_store,
     task_manager,
+    tmdb_client,
     tracker_pacer,
     tracker_profile,
     upload_history_store,
@@ -124,7 +125,8 @@ def _check_qbittorrent(url: str, username: str, password: str, verify_ssl: bool)
 
 def _check_tmdb(api_key: str) -> None:
     with _client_factory(timeout=CHECK_TIMEOUT_SECONDS) as client:
-        response = client.get(_TMDB_CONFIGURATION_URL, params={"api_key": api_key})
+        params, headers = tmdb_client.auth_for(api_key)
+        response = client.get(_TMDB_CONFIGURATION_URL, params=params, headers=headers)
         response.raise_for_status()
 
 
