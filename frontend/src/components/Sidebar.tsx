@@ -7,8 +7,7 @@ import { getTasks } from "../api/client";
  * *arr (Radarr/Sonarr) -- remplace la nav du haut precedente (App.tsx).
  * Mobile-first : les classes de base sont la barre du bas (< 768px), le
  * prefixe `md:` (768px et au-dessus, convention Tailwind) bascule vers le
- * rail lateral. Voir docs/superpowers/specs/
- * 2026-09-12-frontend-shell-redesign-design.md. */
+ * rail lateral. */
 
 // `short` : libelle de la barre du bas (< 768px), ou "À mettre en seed"
 // passait sur deux lignes et decalait toute la rangee d'icones (audit

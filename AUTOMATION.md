@@ -1,6 +1,6 @@
 # Automatisation upload — Du gap détecté au torrent en seed
 
-Objectif de fond (formulé par l'utilisateur, 2026-08-27) : éliminer le
+Objectif de fond : éliminer le
 travail manuel entre "je remarque qu'un média manque sur le tracker" et
 "il est en seed, uploadé". Contrainte de résilience : si C411 disparaît un
 jour (comme ygg), seul un nouveau **profil** (règles + templates) doit
@@ -13,7 +13,7 @@ relais pour tout ce qui vient après.
 
 ## Principe directeur : agnostique du tracker (comme Prowlarr pour Radarr/Sonarr)
 
-Rappel explicite (utilisateur, 2026-08-27) : multi-tracker à terme, **sans
+Rappel : multi-tracker à terme, **sans
 sacrifier la fonctionnalité pour autant** — même logique que Radarr/Sonarr,
 qui ne parlent jamais directement à un tracker : c'est Prowlarr qui
 absorbe la diversité des indexeurs (définitions par indexeur) et n'expose
@@ -55,16 +55,16 @@ moins agnostique que supposé — voir sa section pour le contexte) :
 
 | # | Sous-projet | État |
 |---|---|---|
-| 1 | Accès NAS en lecture seule (résolution de chemins Sonarr/Radarr → chemin local) | **Livré (2026-08-27)**, voir [le plan](docs/superpowers/plans/2026-08-27-gapscan-nas-path-resolution.md) |
-| 2 | Mise en scène du fichier (hardlink/copie) + génération du `.torrent` | **Livré (2026-08-27)**, voir [le plan](docs/superpowers/plans/2026-08-27-automation-staging-torrent.md) |
-| 3 | Rendre `name_proposal.py` agnostique du tracker (source/codecs déclaratifs) | **Livré (2026-08-27)**, voir [le plan](docs/superpowers/plans/2026-08-27-name-proposal-agnostic.md) |
-| 4 | Orchestration du nommage → mise en scène + `.torrent` (utilise les sous-projets 2 et 3) | **Livré (2026-08-28)**, voir [le plan](docs/superpowers/plans/2026-08-28-automation-upload-orchestration.md) |
-| 4b | Généralisation tracker-agnostique (retrofit des sous-projets 2/4 + GapScan) | **Livré (2026-08-29)**, voir [le plan](docs/superpowers/plans/2026-08-29-tracker-agnostic-generalization.md) |
-| 4c | Suivi d'avancement asynchrone de "Confirmer" (copie + hash torrent en tâche de fond, annulation) | **Livré (2026-09-04)**, voir [le plan](docs/superpowers/plans/2026-09-04-async-commit-progress.md) |
+| 1 | Accès NAS en lecture seule (résolution de chemins Sonarr/Radarr → chemin local) | **Livré (2026-08-27)** |
+| 2 | Mise en scène du fichier (hardlink/copie) + génération du `.torrent` | **Livré (2026-08-27)** |
+| 3 | Rendre `name_proposal.py` agnostique du tracker (source/codecs déclaratifs) | **Livré (2026-08-27)** |
+| 4 | Orchestration du nommage → mise en scène + `.torrent` (utilise les sous-projets 2 et 3) | **Livré (2026-08-28)** |
+| 4b | Généralisation tracker-agnostique (retrofit des sous-projets 2/4 + GapScan) | **Livré (2026-08-29)** |
+| 4c | Suivi d'avancement asynchrone de "Confirmer" (copie + hash torrent en tâche de fond, annulation) | **Livré (2026-09-04)** |
 | 5 | Upload vers C411 | Livré (2026-09-04), voir sa section ci-dessous |
-| 6 | Intégration qBittorrent (récupération du `.torrent` signé, mise en seed) | **Livré (2026-09-06)**, voir [le plan](docs/superpowers/plans/2026-09-06-qbittorrent-seed-integration.md) |
+| 6 | Intégration qBittorrent (récupération du `.torrent` signé, mise en seed) | **Livré (2026-09-06)** |
 | 7 | File d'attente un-par-un + email (succès/erreur) + règles de résolution automatique pilotées par le profil | À concevoir |
-| 8 | Bibliothèque locale et scan ciblé (inventaire Sonarr/Radarr sans appel tracker, sélection, historique "déjà traité") | **Livré (2026-09-06)**, voir [le plan](docs/superpowers/plans/2026-09-06-library-targeted-scan.md) |
+| 8 | Bibliothèque locale et scan ciblé (inventaire Sonarr/Radarr sans appel tracker, sélection, historique "déjà traité") | **Livré (2026-09-06)** |
 | 9 | Lidarr (musique) | Facultatif, en dernier |
 
 ## Décisions déjà prises (2026-08-27)
@@ -82,7 +82,7 @@ moins agnostique que supposé — voir sa section pour le contexte) :
 | Résolution automatique de champs ambigus (ex. "French" générique → VFF) | Doit être pilotée par les règles du **profil** (pas de logique Python câblée en dur par tracker) — cohérent avec l'architecture existante (profils déclaratifs, cœur agnostique). Explicitement signalé comme le point le plus délicat par l'utilisateur ; pas résolu dans cette conception. |
 | Lidarr | Confirmé voulu, mais explicitement facultatif — construit en dernier. |
 
-### Règles C411 de création de torrent (copiées par l'utilisateur, 2026-08-27)
+### Règles C411 de création de torrent
 
 Barème taille de pièce (jamais "Auto" — un `.torrent` de plus de 16 Mo
 risque d'être rejeté/mal géré) :
@@ -173,9 +173,6 @@ découverts pendant la planification/implémentation :
   sur un résultat par ailleurs repris — un scan incrémental ne raccourcit
   donc jamais la vérification de chemin, seulement l'appel réseau à C411.
 
-Voir le plan d'implémentation complet (10 tâches TDD, code exact) :
-[docs/superpowers/plans/2026-08-27-gapscan-nas-path-resolution.md](docs/superpowers/plans/2026-08-27-gapscan-nas-path-resolution.md).
-
 ## Sous-projet 2 : Mise en scène du fichier (hardlink/copie) + génération du `.torrent`
 
 **But** : étant donné les chemins locaux résolus par le sous-projet 1
@@ -251,9 +248,6 @@ module contre une API imaginée. `file_staging.py`/`torrent_builder.py`
 sont testés et fonctionnels mais **pas encore appelés** depuis un flux
 utilisateur — ils attendent le sous-projet 3 (nommage réel) pour être
 orchestrés ensemble.
-
-Voir le plan d'implémentation complet (7 tâches TDD, code exact) :
-[docs/superpowers/plans/2026-08-27-automation-staging-torrent.md](docs/superpowers/plans/2026-08-27-automation-staging-torrent.md).
 
 ## Sous-projet 3 : Rendre `name_proposal.py` agnostique du tracker
 
@@ -333,9 +327,6 @@ temporairement "en attente" d'une deuxième tâche. Jamais commité dans cet
 état intermédiaire. Comportement final vérifié identique à l'ancien via un
 check de bout en bout (même sortie exacte sur un cas réel, One Piece S01)
 en plus de la suite de tests existante, inchangée dans ses assertions.
-
-Voir le plan d'implémentation complet (code exact, alias reproduits un
-par un) : [docs/superpowers/plans/2026-08-27-name-proposal-agnostic.md](docs/superpowers/plans/2026-08-27-name-proposal-agnostic.md).
 
 ## Sous-projet 4 : Orchestration du nommage → mise en scène + `.torrent`
 
@@ -445,7 +436,7 @@ rendues publiques dans `name_proposal.py` sans changement de comportement
 (renommage pur). Le bouton "Préparer l'upload" n'apparaît sur une ligne
 GapScan que si `path_resolved` est vrai et `local_paths` non vide.
 
-**Extension (2026-08-28, note après test réel)** —
+**Extension (2026-08-28, après un test réel)** —
 `commit_upload()` génère et met aussi en scène le `.nfo` (moteur
 `nfogen.generate()` existant, aucune duplication), en plus du média et du
 `.torrent` : un seul `.nfo` par groupe, même pour un pack multi-fichiers
@@ -465,9 +456,6 @@ module/branche) :
 - `quality.py:SOURCE_RANK` traitait WEB-DL/WEBRip et WEB comme des sources
   différentes (faux `quality_gap` sur des titres déjà couverts par une
   release C411 équivalente) — voir CHANGELOG.md pour le détail.
-
-Voir le plan d'implémentation complet (code exact) :
-[docs/superpowers/plans/2026-08-28-automation-upload-orchestration.md](docs/superpowers/plans/2026-08-28-automation-upload-orchestration.md).
 
 ## Sous-projet 4b : Généralisation tracker-agnostique (2026-08-29)
 
@@ -511,7 +499,7 @@ ci-dessus) — seul le nom (`C411Client`) est trompeur, aucun comportement
 à changer, juste un renommage. `name_proposal.py`/`rules.json` (sous-projet
 3) sont déjà 100% pilotés par profil — rien à toucher là.
 
-**Décisions (utilisateur, 2026-08-29)** :
+**Décisions (2026-08-29)** :
 
 - **Identifiants par profil, pas un seul jeu global.** Chaque profil
   (`c411`, un futur autre tracker) garde ses propres identifiants,
@@ -588,9 +576,7 @@ que par valeur. À rouvrir explicitement quand un deuxième tracker aux
 conventions vraiment différentes se présente.
 
 **Livré (2026-08-29)** — conforme à la conception ci-dessus, avec deux
-écarts découverts en écrivant le plan d'implémentation (voir
-[le plan](docs/superpowers/plans/2026-08-29-tracker-agnostic-generalization.md)
-pour le détail tâche par tâche) :
+écarts découverts en écrivant le plan d'implémentation :
 
 - **Pas d'onglet "Tracker" dans l'éditeur de profil.** Le seul profil qui
   existe (`c411`) est livré avec sa section `tracker` déjà peuplée ;
@@ -624,11 +610,7 @@ un gros fichier, le navigateur restait bloqué plusieurs minutes sans
 aucun retour, l'utilisateur pensant à tort que rien ne se passait
 ("je croist qu'il copie le film... je reste sur la page à rien faire").
 
-**Conçu** :
-[docs/superpowers/specs/2026-09-04-async-commit-progress-design.md](docs/superpowers/specs/2026-09-04-async-commit-progress-design.md).
-**Livré** selon le plan
-[docs/superpowers/plans/2026-09-04-async-commit-progress.md](docs/superpowers/plans/2026-09-04-async-commit-progress.md)
-(8 tâches TDD).
+**Livré** (8 tâches TDD).
 
 Résumé : `POST /gapscan/prepare-upload/commit` renvoie désormais un
 `job_id` immédiatement (registre de tâches en mémoire,
@@ -671,7 +653,7 @@ Girl" au lieu de "Un gars, une fille"). Aucun mécanisme de correction
 n'existe aujourd'hui.
 
 **La présentation C411 ("Cover manquante" + page d'aide "Présentation
-HTML", collées par l'utilisateur, 2026-08-28)** — trois onglets existent
+HTML")** — trois onglets existent
 pour la description d'une release à l'upload :
 - **Standard (BBCode)**
 - **HTML brut** — réservé aux membres de l'équipe interne (grades G0/G3),
@@ -708,7 +690,7 @@ qu'un tracker exige**, jamais un réglage *arr sans rapport. Donc :
 interroger **TMDB directement**, langue pilotée par le profil
 (`metadata_language` dans `rules.json`).
 
-**TMDB seul, pas TVDB** (décision utilisateur, 2026-08-28 : accès TVDB
+**TMDB seul, pas TVDB** (accès TVDB
 non fonctionnel de son côté, et ça évite une deuxième authentification à
 maintenir) :
 - **Films** : `movie.tmdb_id` déjà connu (Radarr) → direct.
@@ -758,7 +740,7 @@ n'est plus jugée prioritaire — corrigeables à la main via le champ titre
 en attendant. Décisions déjà prises ci-dessus (TMDB seul, Read Access
 Token) restent valables si/quand ce chantier reprend ; aucun code écrit.
 
-**Piste à approfondir (utilisateur, 2026-08-29, pas tranchée)** : au-delà du
+**Piste à approfondir (pas tranchée)** : au-delà du
 sous-projet 4b (qui rend déclaratifs catégories/langues/pièces/identifiants),
 l'appel d'upload lui-même (formulaire `/upload` de C411 — champs exacts,
 méthode d'auth, structure de la requête) reste à concevoir. Question posée
@@ -769,7 +751,7 @@ tracker pour la soumission elle-même ? Cohérent avec le principe
 directeur, mais pas encore conçu — à trancher quand ce sous-projet sera
 détaillé, pas avant.
 
-**Piste à approfondir (utilisateur, 2026-08-30, pas tranchée) : séries
+**Piste à approfondir (pas tranchée) : séries
 terminées — INTEGRALE vs par saison.** Constat en regardant le catalogue
 C411 (cas réel, "Lucifer") : une série peut être uploadée soit saison par
 saison (`Lucifer.2016.S01...`), soit en un seul pack `INTEGRALE`
@@ -909,8 +891,7 @@ figées dans le profil, voir "Décisions") :
    release/team/nombre de fichiers/taille totale. Pas de "pays de
    production" — absent des deux API (Radarr et Sonarr), jamais deviné.
 
-   **Enrichi une deuxième fois le 2026-09-07** (note,
-   inspiré de la présentation auto-générée de C411 elle-même) :
+   **Enrichi une deuxième fois le 2026-09-07** (inspiré de la présentation auto-générée de C411 elle-même) :
    - **Client TMDB** (`nfogen/tmdb_client.py`, nouveau) : ajoute Pays,
      Créateur(s) (séries uniquement), Note TMDB et lien IMDB — ces
      champs-là sont réellement absents des deux API Radarr/Sonarr
@@ -942,8 +923,6 @@ figées dans le profil, voir "Décisions") :
      l'utilisateur : elles appartiennent à un autre utilisateur du
      tracker (djoontah), hébergées sur c411.org — non redistribuables
      comme template par défaut d'un outil tiers.
-   - Voir la spec complète :
-     `docs/superpowers/specs/2026-09-07-template-charte-tmdb-design.md`.
 
 3. **Catégorie/sous-catégorie/options : déclaratifs dans le profil
    (`rules.json` → `tracker.upload`), pas requêtés dynamiquement à
@@ -1005,7 +984,7 @@ figées dans le profil, voir "Décisions") :
    (`RadarrMovieFile.tmdb_id`). **Pour une série, longtemps supposé
    toujours absent** (`GapResult.tmdb_id` câblé en dur à `None` côté
    série, seul `tvdb_id` était lu) — hypothèse **infirmée en conditions
-   réelles le 2026-09-06** (note : Sonarr expose bien un
+   réelles le 2026-09-06** (Sonarr expose bien un
    `tmdbId` par cross-reference, à côté de son `tvdbId` — confirmé sur
    une vraie instance, `GET /api/v3/series` renvoie `"tmdbId": 63174`
    pour Lucifer). `sonarr_client.py`/`gapscan.py`/`gapscan_library.py`
@@ -1034,7 +1013,7 @@ figées dans le profil, voir "Décisions") :
      C411 pour cet endpoint) + titre/description/catégorie/options. Le
      champ `name` du brouillon (libellé affiché dans la liste des
      brouillons sur le site, distinct du `title`) est aligné sur le
-     titre de la release — note, sinon
+     titre de la release, sinon
      "Brouillon sans titre" pour tous, impossibles à distinguer.
    - Réponse affichée à l'utilisateur : lien direct vers le brouillon créé
      sur `c411.org` — **c'est lui qui le finalise et le soumet en
@@ -1111,9 +1090,7 @@ marche.
 
 ### Livré (2026-09-04)
 
-Implémenté tel que conçu ci-dessus, plan détaillé :
-[docs/superpowers/plans/2026-09-04-c411-upload-draft.md](docs/superpowers/plans/2026-09-04-c411-upload-draft.md)
-(16 tâches TDD). Écarts découverts en implémentant :
+Implémenté tel que conçu ci-dessus (16 tâches TDD). Écarts découverts en implémentant :
 
 - **Décision 1 précisée pendant l'implémentation** (déjà notée plus haut,
   confirmée en pratique) : `GapResult` ne porte que
@@ -1207,10 +1184,7 @@ compris une fois qBittorrent branché, sous-projet 6).
 Le scan bulk existant ("Lancer un scan", page "Scan C411") reste
 inchangé et coexiste avec le scan ciblé.
 
-Voir [docs/superpowers/specs/2026-09-06-library-targeted-scan-design.md](docs/superpowers/specs/2026-09-06-library-targeted-scan-design.md)
-et [docs/superpowers/plans/2026-09-06-library-targeted-scan.md](docs/superpowers/plans/2026-09-06-library-targeted-scan.md).
-
-**Fusion avec "Scan C411" (note, même jour)** :
+**Fusion avec "Scan C411" (même jour)** :
 "je trouve qu'elle sert pas en fait [...] ca fait doublon" — les deux
 pages affichaient un tableau presque identique pour un seul besoin (voir
 la bibliothèque, savoir ce qui manque sur le tracker, choisir quoi
@@ -1247,7 +1221,7 @@ c411 → `tracker.torrent_source: "C411"`). Conséquence directe : pour un
 **upload direct** (`send_to_tracker(direct=True)`, voir sous-projet 5),
 `send_to_tracker()` ajoute désormais **automatiquement** ce même
 `.torrent` (déjà en scène) à qBittorrent juste après l'envoi réussi —
-"le torrent n'est jamais envoyé à qbit
+"Le torrent n'est jamais envoyé à qbit
 !!!!" (premier essai réel : upload direct réussi côté C411, mais rien
 n'était ajouté à qBittorrent, l'automatisation s'arrêtait avant). Best-
 effort, jamais bloquant (`SendResult.seed_warning` si qBittorrent non
@@ -1284,13 +1258,9 @@ l'utilisateur une fois ajouté ; un nettoyage éventuel reste manuel, côté
 qBittorrent) ; support Transmission (uniquement qBittorrent pour ce
 sous-projet, même patron réutilisable plus tard si besoin).
 
-Voir [docs/superpowers/specs/2026-09-06-qbittorrent-seed-integration-design.md](docs/superpowers/specs/2026-09-06-qbittorrent-seed-integration-design.md)
-et [docs/superpowers/plans/2026-09-06-qbittorrent-seed-integration.md](docs/superpowers/plans/2026-09-06-qbittorrent-seed-integration.md).
-
 ## Sous-projet 9 : Packs de saisons "INTÉGRALE" (conception et livraison 2026-09-08)
 
-note, capture d'écran de la Bibliothèque à
-l'appui) : plusieurs saisons de "Lucifer" (S02, S05, S06) partagent la
+Plusieurs saisons de "Lucifer" (S02, S05, S06) partagent la
 même équipe ("Frosties") — "si toute les saison provienne de la meme
 team alors on peut faire un pack INTEGRALE d'une serie. ca sa serait
 cool". Décomposé en deux livraisons :
@@ -1299,8 +1269,8 @@ cool". Décomposé en deux livraisons :
    "Ajouté" du CHANGELOG) — prérequis d'affichage.
 2. **Détection et upload de packs multi-saisons**, ci-dessous.
 
-**Toujours agnostique du tracker** (contrainte explicite de
-l'utilisateur pendant le brainstorm : "se sont des regles specifique a
+**Toujours agnostique du tracker** (contrainte explicite :
+"se sont des regles specifique a
 C411 [...] garde a l'espris le coté agnostique du projet") : la
 convention de nommage `SxxSyy`/`INTEGRALE` (confirmée via le wiki C411
 "Nommage de l'upload") vit entièrement dans `rules.json` du profil, sous
@@ -1342,9 +1312,6 @@ transmise à `POST /gapscan/prepare-upload/preview` via
 absente de la page/du filtre courant (recherche, pagination) ne peut pas
 être résolue — le bouton reste alors désactivé plutôt que de proposer un
 pack incomplet.
-
-Voir [docs/superpowers/specs/2026-09-08-season-pack-integrale-design.md](docs/superpowers/specs/2026-09-08-season-pack-integrale-design.md)
-et [docs/superpowers/plans/2026-09-08-season-pack-integrale.md](docs/superpowers/plans/2026-09-08-season-pack-integrale.md).
 
 ## Sous-projet 7a : Vérification approfondie du fichier vidéo (conception et livraison 2026-09-09)
 
@@ -1388,12 +1355,9 @@ dans le projet (`tests/test_c411.py`, génération de clips synthétiques
 via `ffmpeg -f lavfi`) avant d'être promu ici en dépendance
 d'exécution réelle.
 
-Voir [docs/superpowers/specs/2026-09-09-video-integrity-verification-design.md](docs/superpowers/specs/2026-09-09-video-integrity-verification-design.md)
-et [docs/superpowers/plans/2026-09-09-video-integrity-verification.md](docs/superpowers/plans/2026-09-09-video-integrity-verification.md).
-
 ## Sous-projet 10 : Seed d'une release C411 déjà possédée (conception et livraison 2026-09-09)
 
-pour un titre `COVERED` (déjà présent
+Pour un titre `COVERED` (déjà présent
 sur C411), rien ne permettait de profiter d'une correspondance
 EXACTE avec le fichier déjà possédé — l'utilisateur devait soit
 renoncer, soit récupérer le `.torrent` manuellement sur le site.
@@ -1427,6 +1391,3 @@ réelle** (`pausedUP`/`queuedUP`/`checkedUP`/`missingFiles`) — même
 prudence que le N+1 Sonarr du 2026-09-09, qui avait cassé la production
 faute de ce test. À confirmer par l'utilisateur avant de considérer ce
 sous-projet définitivement acquis.
-
-Voir [docs/superpowers/specs/2026-09-09-seed-match-design.md](docs/superpowers/specs/2026-09-09-seed-match-design.md)
-et [docs/superpowers/plans/2026-09-09-seed-match.md](docs/superpowers/plans/2026-09-09-seed-match.md).

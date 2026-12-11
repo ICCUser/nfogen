@@ -94,7 +94,7 @@ export default function UploadPrepPanel({
   const [groups, setGroups] = useState<UploadGroupProposal[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [recalculating, setRecalculating] = useState(false);
-  // Calcul de l'apercu EN TACHE DE FOND (// "j'ai le film Bernie qui est ultra long [...] juste Calcul de
+  // Calcul de l'apercu EN TACHE DE FOND ("j'ai le film Bernie qui est ultra long [...] juste Calcul de
   // l'apercu [...] je me suis fait avoir") -- un fichier sans debit/
   // frequence d'image deja indiques dans ses metadonnees peut forcer une
   // analyse bien plus longue. previewJob porte la progression reelle
@@ -517,7 +517,7 @@ export default function UploadPrepPanel({
           )}
           {integrityJobs[index] && (
             <div className="space-y-1">
-              {/* "j'ai zappe pourquoi ca fait
+              {/* "J'ai zappe pourquoi ca fait
                   ca" -- la barre affichait un pourcentage sans jamais expliquer
                   QUOI ni POURQUOI. Decodage COMPLET du fichier (voir
                   video_integrity.py) pour detecter une corruption/troncature --

@@ -75,8 +75,8 @@ function qualitySummary(q: LibraryItem["local_quality"]): string {
   return parts.length > 0 ? parts.join(" · ") : "—";
 }
 
-/** Date relative ("il y a 3 j") -- LibraryItem.added_at (retour
- * utilisateur, 2026-09-09) etait deja connu (utilise par le filtre
+/** Date relative ("il y a 3 j") -- LibraryItem.added_at
+ * etait deja connu (utilise par le filtre
  * added_since_days) mais jamais affiche en colonne. */
 function formatAddedAt(addedAt: number | null): string {
   if (addedAt === null) return "—";
@@ -175,8 +175,8 @@ export default function LibraryPage() {
   // place" -- une bibliotheque bien remplie peut suggerer des dizaines
   // de packs, chacun sa ligne, poussant le tableau hors ecran).
   const [packsExpanded, setPacksExpanded] = useState(false);
-  // Seed d'une release C411 deja possedee, sans re-upload (retour
-  // utilisateur, 2026-09-09) -- cle : LibraryItem.key, comme les autres
+  // Seed d'une release C411 deja possedee, sans re-upload
+  // -- cle : LibraryItem.key, comme les autres
   // etats indexes par ligne de ce composant.
   const [seedMatchJobs, setSeedMatchJobs] = useState<Record<string, SeedMatchJob>>({});
   const [q, setQ] = useState("");
@@ -1230,7 +1230,7 @@ export default function LibraryPage() {
         // "Preparer l'upload" different SANS fermer le precedent -- sinon
         // React reutilise la meme instance et son etat interne (titre
         // corrige, apercu deja charge) reste celui de la ligne precedente
-        // (incident reel, 2026-08-28 : titre vide/perime en changeant de
+        // (titre vide/perime en changeant de
         // ligne sans cliquer Fermer entre les deux).
         <UploadPrepPanel
           key={activeUpload.localPaths.join("|")}

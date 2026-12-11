@@ -57,7 +57,7 @@ def test_piece_size_for_raises_on_an_empty_table():
 
 
 def test_build_torrent_raises_file_exists_error_by_default_when_output_already_exists(tmp_path):
-    """Incident reel signale par l'utilisateur (2026-09-06) : refaire
+    """Refaire
     'Confirmer' pour un titre deja mis en scene (dechet non traite, deja
     regenerable cote fichier video -- voir file_staging.py) faisait
     planter la generation du .torrent avec une erreur brute et
@@ -201,7 +201,7 @@ def test_build_torrent_reports_progress_as_pieces_are_hashed(tmp_path):
 
 
 def test_build_torrent_cancellation_stops_hashing_and_writes_nothing(tmp_path):
-    """threads=1 (hachage sequentiel, une seule piece a la fois) rend
+    """Threads=1 (hachage sequentiel, une seule piece a la fois) rend
     l'annulation deterministe : sans ca, torf peut distribuer un petit
     nombre de pieces sur plusieurs threads et les hacher toutes avant le
     premier appel du callback -- flaky reel observe en CI (2026-09-04),

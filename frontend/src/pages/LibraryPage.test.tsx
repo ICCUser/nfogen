@@ -197,7 +197,7 @@ describe("LibraryPage", () => {
   });
 
   it("affiche le tag d'equipe par ligne, ou un tiret si absent", async () => {
-    /* reperer d'un coup d'oeil quelles
+    /* Reperer d'un coup d'oeil quelles
      * saisons d'une meme serie partagent la meme equipe. */
     vi.mocked(libraryResults).mockResolvedValue({ items: [MATRIX_ITEM, SHOW_ITEM], total: 2, season_packs: [] });
     renderPage();
@@ -588,7 +588,7 @@ describe("LibraryPage", () => {
   });
 
   it("enregistre la config du profil tracker (config globale migree vers Reglages)", async () => {
-    /* "il faut separrer la configuration
+    /* "Il faut separrer la configuration
      * du profil ... que ce soit au meme endroit sur l'interface non pas
      * d'accord" -- LibraryPage ne garde plus que le panneau du profil, la
      * config globale (Sonarr/Radarr/qBittorrent/TMDB) a migre vers

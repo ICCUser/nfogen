@@ -72,7 +72,7 @@ def test_video_raw_text_passthrough():
 
 
 def test_video_nfo_states_the_release_name_explicitly():
-    """Retour reel de moderation C411 (2026-09-15) : un upload de l'equipe
+    """Un upload de l'equipe
     UHD a ete rejete pour "-TEAM ou -NOTAG manquant" alors que le nom de
     release finissait bien par "-UHD" -- le vrai probleme etait que le .nfo
     (un dump MediaInfo brut) ne mentionnait jamais explicitement le nom de
@@ -89,8 +89,8 @@ def test_video_nfo_states_the_release_name_explicitly():
 def test_extract_video_text_stays_fast_when_video_metadata_already_complete(tmp_path: Path, monkeypatch):
     """Regression reelle (2026-09-04) : forcer parse_speed=1.0
     systematiquement faisait relire l'integralite de chaque fichier a
-    chaque extraction (jusqu'a ~10 minutes sur un NAS pour un gros film,
-    note), meme quand l'analyse rapide donne deja un debit
+    chaque extraction (jusqu'a ~10 minutes sur un NAS pour un gros film),
+    meme quand l'analyse rapide donne deja un debit
     et une frequence d'images video exploitables -- corrige : l'analyse
     complete ne se declenche desormais que si necessaire (voir les tests
     suivants pour ces cas)."""
@@ -122,7 +122,7 @@ def test_extract_video_text_stays_fast_when_video_metadata_already_complete(tmp_
 
 
 def test_extract_video_text_escalates_to_full_scan_when_bit_rate_missing(tmp_path: Path, monkeypatch):
-    """Incident reel (2026-08-30) : le "Bit rate" de la piste Video est
+    """Le "Bit rate" de la piste Video est
     absent du rapport MediaInfo pour un fichier CRF (HandBrake) a plusieurs
     pistes audio, en analyse partielle (parse_speed par defaut de
     pymediainfo, 0.5) -- la meme commande avec --ParseSpeed=1.0 sur le
@@ -139,7 +139,7 @@ def test_extract_video_text_escalates_to_full_scan_when_bit_rate_missing(tmp_pat
 
     class _VideoTrackNoBitRate:
         track_type = "Video"
-        bit_rate = None  # non isole en analyse rapide (incident reel)
+        bit_rate = None  # non isole en analyse rapide
         frame_rate = "24.000"
 
     def fake_parse(path, **kwargs):

@@ -1,7 +1,7 @@
 """Inventaire local Radarr/Sonarr, SANS AUCUN appel tracker par defaut
 (AUTOMATION.md, sous-projet 8) -- pour un rechargement quasi instantane
 meme sur une grosse bibliotheque ("recharger sans faire de scan C411, car
-c'est une API et une action longue", note.
+c'est une API et une action longue").
 
 Reutilise list_movie_files()/list_season_files() (deja utilises par
 gapscan.run_gapscan) -- rien de nouveau cote Radarr/Sonarr au-dela des
@@ -114,7 +114,7 @@ def detect_season_packs(items: list[LibraryItem]) -> list[SeasonPackSuggestion]:
     INTEGRALE, elle n'est simplement pas dans le run).
 
     Une saison deja `already_processed` (deja envoyee au tracker) n'est
-    JAMAIS eligible -- bug reel signale par l'utilisateur (2026-09-09) :
+    JAMAIS eligible -- bug reel :
     sans cette exclusion, un pack deja traite restait suggere
     indefiniment dans "Packs disponibles", incapable de jamais
     disparaitre. Un pack partiellement traite continue de proposer
@@ -212,8 +212,8 @@ def _compute_seed_match(
 ) -> Optional[dict[str, str]]:
     """`local_size_bytes` : taille rapportee directement par Radarr/Sonarr
     (RadarrMovieFile.size_bytes / SonarrSeasonFile.size_bytes) -- jamais un
-    `os.path.getsize()` sur le fichier local ici : incident reel de
-    performance sur une bibliotheque dont
+    `os.path.getsize()` sur le fichier local ici : probleme de
+    performance constate sur une bibliotheque dont
     les fichiers sont sur un NAS distant, chaque `stat()` bloquant coutait
     plusieurs dizaines de ms, multiplie par le nombre d'items COVERED a
     CHAQUE affichage de la Bibliotheque. `path_resolved`/`local_paths`
@@ -265,7 +265,7 @@ def apply_scan_results(
     Necessaire parce que l'inventaire en cache (library_inventory_store)
     fige ces champs au moment de la derniere synchro : un scan termine
     ensuite restait invisible ("Non verifie") jusqu'a la synchro suivante
-    (bug reel, note. Le cache ne doit servir que
+    (bug reel). Le cache ne doit servir que
     pour les donnees Radarr/Sonarr ; le statut tracker vient toujours du
     scan."""
     by_key = {_previous_key(r): r for r in results}

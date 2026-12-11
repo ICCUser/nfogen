@@ -2,11 +2,10 @@
 (voir nfogen/profiles/c411/templates/upload_description.j2) -- SCRIPT
 DEV-ONLY, jamais execute au runtime nfogen. A relancer manuellement si la
 charte graphique change ; le resultat (assets/banners/*.webp) est commite
-dans le repo et servi via raw.githubusercontent.com (voir
-docs/superpowers/specs/2026-09-07-template-charte-tmdb-design.md).
+dans le repo et servi via raw.githubusercontent.com.
 
-Format WEBP (et non PNG) depuis le 2026-09-08 : test suite a un retour
-utilisateur observant que les bannieres natives de C411 elles-memes sont
+Format WEBP (et non PNG) depuis le 2026-09-08 : les bannieres natives de C411
+elles-memes sont
 servies en .webp (`/images/banners/c411-*.webp`) -- a verifier si le
 format fait partie des criteres de rendu `[img]` cote C411, en plus (ou a
 la place) du domaine. Si le probleme persiste malgre ce changement,

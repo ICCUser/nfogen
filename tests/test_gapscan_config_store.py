@@ -383,7 +383,7 @@ def test_status_includes_qbittorrent_configured_and_url():
 
 
 def test_qbittorrent_verify_ssl_defaults_to_true():
-    """certificat auto-signe frequent sur
+    """Certificat auto-signe frequent sur
     un WebUI qBittorrent en HTTPS local -- la verification TLS reste
     active par defaut, l'utilisateur doit explicitement l'assouplir."""
     store.write(

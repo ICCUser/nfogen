@@ -1,8 +1,7 @@
 """Tableau de bord d'administration (GET /dashboard).
 
 Agrege en une reponse : etat des services, statistiques des 7 derniers
-jours, stockage, taches en cours et dernieres erreurs (voir
-docs/superpowers/specs/2026-12-11-admin-dashboard-design.md).
+jours, stockage, taches en cours et dernieres erreurs.
 
 Regles :
 - jamais de requete vers C411 : son etat vient du regulateur (tracker_pacer),

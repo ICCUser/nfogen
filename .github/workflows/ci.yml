@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      # Incident reel (2026-09-09) : "Process completed with exit code 100"
+      # "Process completed with exit code 100"
       # sur cette etape, identique et repete meme apres une pause + reessai
       # (donc pas un simple flake reseau) -- ubuntu-latest est passe a
       # Ubuntu 24.04, qui a renomme de nombreux paquets libXXXv5 en

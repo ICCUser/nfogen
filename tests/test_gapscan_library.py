@@ -52,7 +52,7 @@ def test_list_library_builds_movie_item_with_selection_key():
 
 
 def test_list_library_exposes_size_bytes_for_movie_and_series():
-    """colonne "Taille" manquante dans la
+    """Colonne "Taille" manquante dans la
     Bibliotheque -- la donnee etait deja calculee (RadarrMovieFile.
     size_bytes / SonarrSeasonFile.size_bytes, ajoutes pour _compute_seed_match)
     mais jamais exposee sur LibraryItem lui-meme."""
@@ -71,7 +71,7 @@ def test_list_library_exposes_size_bytes_for_movie_and_series():
 
 
 def test_list_library_extracts_team_from_movie_scene_name():
-    """afficher le tag d'equipe par ligne
+    """Afficher le tag d'equipe par ligne
     dans la Bibliotheque -- meme extraction que celle deja utilisee dans
     upload_prep.py (name_proposal.extract_team_tag)."""
     movie = RadarrMovieFile(
@@ -147,8 +147,8 @@ def test_list_library_empty_without_any_client():
 
 
 # --------------------------------------------------------------------------- #
-# Fusion Bibliotheque/Scan (AUTOMATION.md, sous-projet 8 -- note
-# 2026-09-06 : les deux pages faisaient doublon) -- previous_results enrichit
+# Fusion Bibliotheque/Scan (AUTOMATION.md, sous-projet 8 : les deux pages
+# faisaient doublon) -- previous_results enrichit
 # chaque item du statut tracker DEJA CONNU, sans jamais reinterroger C411 ici.
 # --------------------------------------------------------------------------- #
 def test_list_library_enriches_movie_with_known_tracker_status():
@@ -299,7 +299,7 @@ def test_detect_season_packs_excludes_seasons_without_team_or_unresolved_path():
 
 
 def test_detect_season_packs_excludes_already_processed_seasons():
-    """Bug reel signale par l'utilisateur (2026-09-09) : un pack deja
+    """Bug reel : un pack deja
     envoye au tracker (already_processed=True sur ses saisons) restait
     suggere indefiniment dans "Packs disponibles", sans jamais pouvoir
     disparaitre une fois traite."""
@@ -345,8 +345,7 @@ def _covered_movie_previous(c411_matches):
 
 def test_gapscan_library_exposes_seed_match_when_exact_candidate_found():
     """La taille locale vient de RadarrMovieFile.size_bytes (rapportee par
-    Radarr), JAMAIS d'un os.path.getsize() sur le fichier -- incident reel
-    de performance, voir _compute_seed_match.
+    Radarr), JAMAIS d'un os.path.getsize() sur le fichier (trop lent), voir _compute_seed_match.
     Ce test ne cree donc plus aucun fichier reel sur disque."""
     previous = _covered_movie_previous(
         c411_matches=[

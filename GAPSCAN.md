@@ -225,7 +225,7 @@ Nouvelle page (ex. "Scan C411") dans `frontend/` :
 - Respect des conditions d'utilisation de l'API C411 (rate limiting côté
   client, pas de contournement d'authentification).
 
-### Incident réel (2026-08-25) : clé API C411 exposée en clair
+### Clé API C411 exposée en clair
 
 Premier test manuel de l'app : une réponse `520` de C411 a fait apparaître
 la clé API en clair dans le message d'erreur affiché par
@@ -282,7 +282,7 @@ Deux correctifs :
 
 ### Persistance des résultats + scan incrémental (2026-08-26)
 
-Note après le premier scan réel complet (~1140 titres) :
+Constat après le premier scan réel complet (~1140 titres) :
 "à chaque MAJ je vais devoir refaire un scan ? ... j'ai déjà scanné, je vais
 pas tout rescanner c'est pas fou". Deux problèmes distincts, réglés
 ensemble :
@@ -346,7 +346,7 @@ incrémental :
   Série TV 5000, etc. — n'ont pas besoin d'être passés explicitement : les
   types Torznab `t=movie`/`t=tvsearch` déjà utilisés par `c411_client.py`
   scopent déjà la recherche côté indexeur.)
-- **Expiration du mode incrémental** : note — C411 retire et
+- **Expiration du mode incrémental** : C411 retire et
   ajoute des torrents assez souvent, un `covered` repris indéfiniment sans
   jamais être revérifié pourrait devenir faux avec le temps. `GapResult`
   gagne un champ `checked_at` (horodatage de la dernière vérification
@@ -442,15 +442,12 @@ tableau plus maniable).
 
 **Livré (2026-08-28)** — un écart par rapport à la conception initiale :
 deux `<select>` séparés (Type, Genre) prévus au départ, **fusionnés en un
-seul** après note ("deux menus qui se combinent, c'est pas
+seul** à l'usage ("deux menus qui se combinent, c'est pas
 intuitif") — chaque option du select unique correspond directement à une
 catégorie C411 réelle (Films, Séries, Films d'animation, Séries animées,
 Documentaires films/séries). Aucun changement côté API : `media_type`/
 `genre` restent deux paramètres distincts, combinés uniquement côté
 frontend à la sélection.
-
-Voir le plan d'implémentation complet (code exact) :
-[docs/superpowers/plans/2026-08-28-gapscan-genre-filter-pagination.md](docs/superpowers/plans/2026-08-28-gapscan-genre-filter-pagination.md).
 
 ## Plan de tests (calqué sur l'existant, `tests/test_c411.py` etc.)
 

@@ -8,7 +8,7 @@ FL/50%/2x, `imdbid`/`tmdbid` pas systematiquement presents).
 
 Ce client liste des metadonnees de releases deja presentes sur le
 tracker (recherche), et peut desormais TELECHARGER le .torrent d'une
-release existante via `download()` (`t=get`, seed d'un fichier local deja identique, sans re-upload).
+release existante via `download()` (`t=get` -- seed d'un fichier local deja identique, sans re-upload).
 Toujours en lecture seule cote tracker : aucune ecriture, aucune
 modification d'un torrent existant.
 """
@@ -226,8 +226,8 @@ class TorznabClient:
 
     def _retry_delay(self, exc: httpx.HTTPError, attempt: int) -> Optional[float]:
         """Delai avant reessai si `exc` est transitoire et qu'il reste un
-        essai (`attempt == 0`), sinon `None` (abandonner). Incident reel
-        (2026-08-25) : seul le 429 etait reessaye -- des titres marques "erreur c411" se re-verifiaient
+        essai (`attempt == 0`), sinon `None` (abandonner). Auparavant seul le 429 etait
+        reessaye -- des titres marques "erreur c411" se re-verifiaient
         sans probleme juste apres, symptome d'un 5xx ou d'une erreur
         reseau (timeout/connexion coupee) transitoire, jamais reessaye
         jusqu'ici. Un seul reessai, comme pour le 429 -- gapscan.py

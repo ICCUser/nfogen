@@ -57,7 +57,7 @@ class RadarrMovieFile:
     # utilise par gapscan_library._compute_seed_match pour comparer a la
     # taille d'une release C411, SANS jamais faire de os.path.getsize() sur
     # le fichier local (io disque bloquant, potentiellement sur un NAS
-    # distant : incident reel de performance, note,
+    # distant : probleme de performance constate,
     # la Bibliotheque perdait plusieurs secondes a "stat" chaque fichier
     # COVERED a chaque affichage).
     size_bytes: Optional[int] = None
@@ -78,8 +78,8 @@ class RadarrMovieDetails:
     genres: list[str] = field(default_factory=list)
     directors: list[str] = field(default_factory=list)
     cast: list[str] = field(default_factory=list)
-    # Confirmes disponibles en conditions reelles le 2026-09-06 (retour
-    # utilisateur, GET /api/v3/movie/{id}) : `releaseDate`, `runtime`
+    # Confirmes disponibles en conditions reelles le 2026-09-06
+    # (GET /api/v3/movie/{id}) : `releaseDate`, `runtime`
     # (minutes), `studio`, `certification`. Pas de "pays de production"
     # -- absent de la reponse Radarr, jamais devine (voir upload_description.j2).
     release_date: Optional[str] = None  # ISO (YYYY-MM-DD), tel que retourne par Radarr

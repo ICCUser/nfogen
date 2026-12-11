@@ -839,8 +839,8 @@ def test_propose_name_real_c411_video_convention(reload_api):
     resp = client.post("/propose-name", json={"category": "video", "filenames": filenames})
     assert resp.status_code == 200
     body = resp.json()
-    # H264, pas x264 : convention C411 pour une source WEB (retour reel
-    # de moderation, 2026-09-10).
+    # H264, pas x264 : convention C411 pour une source WEB (exigence de
+    # moderation C411).
     assert body["name"] == "One.Piece.S01.MULTI.VFF.1080p.WEB.AC3.2.0.H264-NOTAG"
     assert any("équipe" in w for w in body["warnings"])
 
@@ -862,8 +862,8 @@ def test_propose_name_title_hint_fills_gaps_left_by_generic_filename(reload_api)
     assert resp.status_code == 200
     body = resp.json()
     assert body["fields"]["resolution"] == "1080"
-    # source WEB (WebDl) -> convention H264, pas x264 (retour reel de
-    # moderation C411, 2026-09-10).
+    # source WEB (WebDl) -> convention H264, pas x264 (exigence de
+    # moderation C411).
     assert body["fields"]["video_codec"] == "H264"
     assert body["fields"]["team"] == "Chris44"
 
@@ -1141,7 +1141,7 @@ def _wait_gapscan_done(client, timeout: float = 5.0) -> dict:
 
 
 def test_gapscan_routes_return_501_when_extra_not_installed(reload_api, monkeypatch):
-    """nfogen[api] sans nfogen[gapscan] (httpx absent) doit continuer a
+    """Nfogen[api] sans nfogen[gapscan] (httpx absent) doit continuer a
     demarrer normalement -- seules les routes /gapscan/* deviennent
     indisponibles, avec un message explicite plutot qu'une ImportError."""
     mod = reload_api(NFOGEN_API_TOKEN=None)
@@ -1374,7 +1374,7 @@ def test_gapscan_config_write_then_read_back_qbittorrent(reload_api, tmp_path):
 
 
 def test_gapscan_config_write_qbittorrent_verify_ssl_false(reload_api, tmp_path):
-    """certificat auto-signe frequent sur
+    """Certificat auto-signe frequent sur
     un WebUI qBittorrent en HTTPS local -- l'utilisateur peut assouplir
     la verification TLS pour SON instance."""
     mod = reload_api(
@@ -1478,7 +1478,7 @@ def test_prepare_upload_preview_real_c411_profile(reload_api, monkeypatch):
 
 
 def test_prepare_upload_preview_season_pack(reload_api, monkeypatch):
-    """pack multi-saisons -- pas de fichier
+    """Pack multi-saisons -- pas de fichier
     reel necessaire (extraction MediaInfo best-effort sur un chemin
     inexistant, meme comportement que test_prepare_upload_preview_real_c411_profile)."""
     mod = reload_api(NFOGEN_API_TOKEN=None)
@@ -2335,8 +2335,8 @@ def test_gapscan_run_without_selection_still_works(reload_api, monkeypatch):
 
 def test_gapscan_run_incremental_reuses_covered_results(reload_api, monkeypatch):
     """POST /gapscan/run?incremental=true : un titre COVERED au scan
-    precedent est repris tel quel, sans reinterroger C411 -- retour
-    utilisateur, 2026-08-26 (voir gapscan_runner.py)."""
+    precedent est repris tel quel, sans reinterroger C411
+    (voir gapscan_runner.py)."""
     mod = reload_api(
         NFOGEN_API_TOKEN=None, NFOGEN_C411_API_KEY="x",
         NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
@@ -2524,7 +2524,7 @@ def test_gapscan_library_filters_by_tracker_genre(reload_api, monkeypatch):
 
 
 def test_gapscan_library_exposes_season_packs(reload_api, monkeypatch, tmp_path):
-    """detection de packs multi-saisons/
+    """Detection de packs multi-saisons/
     INTEGRALE (voir gapscan_library.detect_season_packs) -- path_resolved
     exige un VRAI fichier sur disque (voir path_mapping.resolve_and_validate),
     d'ou les fichiers tmp_path reels ici plutot qu'un chemin factice."""

@@ -17,3 +17,5 @@ tests/Video test/
 
 # Dependances Node (racine et frontend/) : jamais commit.
 node_modules/
+docs/superpowers/
+docs/audits/

@@ -274,7 +274,7 @@ def effective_qbittorrent() -> Optional[tuple[str, str, str, bool]]:
     utilisateur/mot de passe manque. Configuration globale (pas namespacee
     par profil de tracker -- un seul client de seed, voir AUTOMATION.md,
     sous-projet 6). `verifier_ssl` : `True` (verification active) par
-    defaut -- note, certificat auto-signe
+    defaut, certificat auto-signe
     frequent sur un WebUI qBittorrent en HTTPS local."""
     url = _resolve("qbittorrent_url", "NFOGEN_QBITTORRENT_URL")
     username = _resolve("qbittorrent_username", "NFOGEN_QBITTORRENT_USERNAME")

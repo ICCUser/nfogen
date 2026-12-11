@@ -116,7 +116,7 @@ describe("SettingsPage - connexion par token", () => {
 });
 
 describe("SettingsPage - configuration globale (Sonarr/Radarr/qBittorrent/TMDB)", () => {
-  /* ce panneau vivait auparavant sur
+  /* Ce panneau vivait auparavant sur
    * LibraryPage -- migre ici car independant du profil de tracker actif
    * (voir LibraryPage.test.tsx pour le panneau "Configuration du profil"
    * qui, lui, reste sur Bibliotheque). */

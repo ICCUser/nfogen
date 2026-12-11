@@ -1,7 +1,6 @@
 """Persistance de l'inventaire de base Bibliotheque (titre/annee/qualite/
 taille/added_at, PAS le statut C411 -- voir gapscan_results_store.py pour
-celui-ci, deliberement separe : voir
-docs/superpowers/specs/2026-09-12-library-inventory-cache-design.md).
+celui-ci, deliberement separe).
 
 Stocke dans la base SQLite unique de nfogen (nfogen/db.py) : table
 `library_inventory` (une ligne par element, ordre d'insertion conserve) et

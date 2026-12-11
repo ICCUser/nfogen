@@ -115,7 +115,6 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   vérifications « déjà traité » de 3,9 s à 12 ms. Les enregistrements
   complets de 5 000 résultats ou éléments d'inventaire sont plus lents
   (98 -> 203 ms, 67 -> 158 ms), `GET /gapscan/library` aussi (84 -> 98 ms).
-  Détail : `docs/superpowers/specs/2026-12-03-sqlite-storage-bench.md`.
 
 ### Mise à jour et retour arrière
 
@@ -136,8 +135,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ### Modifié
 
-- **"Préparer l'upload"/"Préparer le pack" en fenêtre modale** (retour
-  utilisateur, 2026-09-09 : "c'est étonnamant pas logique de tous mettre
+- **"Préparer l'upload"/"Préparer le pack" en fenêtre modale**
+  ("c'est étonnamant pas logique de tous mettre
   en bas de la page") : `UploadPrepPanel` s'affiche désormais en overlay
   centré (fond assombri), toujours au même endroit à l'écran quelle que
   soit la ligne cliquée ou le défilement de la Bibliothèque — plus
@@ -176,8 +175,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ### Modifié
 
-- **Bannières de section en `.webp` (au lieu de `.png`)** (retour
-  utilisateur, 2026-09-08 : "j'ai vue que les banniere de base sont des
+- **Bannières de section en `.webp` (au lieu de `.png`)**
+  ("j'ai vue que les banniere de base sont des
   webp `[img]/images/banners/c411-informations.webp[/img]`" — les
   bannières natives de C411 sont servies en `.webp`). Test pour voir si
   le format fait partie des critères de rendu `[img]` de C411, en plus du
@@ -189,8 +188,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ### Ajouté
 
-- **Seed d'une release C411 déjà possédée, sans re-upload** (retour
-  utilisateur, 2026-09-09 : "est-ce pas possible de recuperer le
+- **Seed d'une release C411 déjà possédée, sans re-upload**
+  ("est-ce pas possible de recuperer le
   torrent [...] afin de seed ce meme fichier ?") : pour un titre déjà
   couvert sur C411, si le fichier local correspond EXACTEMENT (taille +
   team + résolution/source/codec/langues) à une release existante,
@@ -218,7 +217,7 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   Nouvelle dépendance système : `ffmpeg` (déjà utilisé comme outil de
   test dans le projet, promu ici en dépendance d'exécution réelle).
 
-- **Packs de saisons "INTÉGRALE"** (note, suite
+- **Packs de saisons "INTÉGRALE"** (suite
   au tag d'équipe ci-dessous : "si toute les saison provienne de la meme
   team alors on peut faire un pack INTEGRALE d'une serie") :
   `detect_season_packs()` (`nfogen/gapscan_library.py`) détecte les runs
@@ -243,7 +242,7 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   tableau, `—` si aucun tag détecté.
 
 - **Charte graphique nfogen + enrichissement TMDB de la description
-  d'upload** (note, inspiré de la présentation
+  d'upload** (inspiré de la présentation
   auto-générée de C411 elle-même) :
   - Nouveau client TMDB (`nfogen/tmdb_client.py`) : ajoute Pays,
     Créateur(s) (séries), Note TMDB et lien IMDB — absents des deux API
@@ -264,8 +263,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
     hébergés via `raw.githubusercontent.com` (pas de bannières C411
     réutilisées : elles appartiennent à un autre utilisateur du tracker).
 
-- **Ajout automatique à qBittorrent après un upload direct** (retour
-  utilisateur, 2026-09-07 : "le torrent n'est jamais envoyé à qbit !!!!")
+- **Ajout automatique à qBittorrent après un upload direct**
+  ("le torrent n'est jamais envoyé à qbit !!!!")
   : `send_to_tracker(direct=True)` ajoute désormais le `.torrent` déjà en
   scène à qBittorrent juste après un envoi réussi — le `.torrent` local
   porte déjà `source=C411` (voir plus haut), plus besoin du dépôt manuel
@@ -274,8 +273,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   ou échec d'ajout → `SendResult.seed_warning`, jamais bloquant (l'upload
   C411 a déjà réussi à ce stade).
 
-- **Conteneur et format HDR dans la description d'upload** (retour
-  utilisateur, 2026-09-07, en construisant un template C411 personnel
+- **Conteneur et format HDR dans la description d'upload**
+  (en construisant un template C411 personnel
   avec `{{CONTAINER}}`/`{{HDR}}`) : `extract_video_metadata()` gagne
   `container` (dérivé de l'extension du fichier mis en scène — fiable,
   jamais ambigu) et `hdr_format` (best-effort, MediaInfo). Ajoutés à la
@@ -427,8 +426,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   nouvelle clé `source_marker_checks` dans `rules.json`) : un BluRay dont
   le débit vidéo réel passe sous un seuil configuré (profil c411 : 8000
   kb/s) sans le marqueur attendu (`HDLight`) déjà présent dans le nom est
-  signalé avant confirmation — incident réel, upload C411 refusé
-  ("le débit vidéo … est inférieur au seuil … ajoute HDLight"). Jamais
+  signalé avant confirmation (un upload C411 avait été refusé
+  ("le débit vidéo … est inférieur au seuil … ajoute HDLight")). Jamais
   bloquant, même esprit que l'heuristique anti-upscale existante.
 
 ### Ajouté
@@ -453,8 +452,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   (AUTOMATION.md, sous-projet 4c) : la mise en scène (copie, quand le
   hardlink est impossible entre volumes différents) et la génération du
   `.torrent` (hash complet du contenu) pouvaient bloquer la page sans
-  retour pendant plusieurs minutes sur un gros fichier — retour
-  utilisateur, 2026-09-04. Désormais une tâche de fond suivie en
+  retour pendant plusieurs minutes sur un gros fichier.
+  Désormais une tâche de fond suivie en
   pourcentage précis pour chaque étape (copie, `.nfo`, hash torrent),
   plusieurs tâches possibles en parallèle, annulable à tout moment.
   Nouvel encart "Transferts en cours" sur la page GapScan, indépendant du
@@ -497,8 +496,7 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 - **Journal en direct d'un scan** : sous la barre de progression,
   affichage des derniers titres traités (titre, statut) — ne se vide
   plus tout seul à la fin du scan (reste consultable après coup), seul
-  un nouveau scan ou le bouton "Vider les logs" le réinitialise (retour
-  utilisateur, 2026-09-06).
+  un nouveau scan ou le bouton "Vider les logs" le réinitialise.
 
 ### Corrigé
 
@@ -533,7 +531,7 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   `WEB-DL` était comparée à une release C411 taguée `WEB` comme si
   c'étaient deux sources différentes — alors que C411 normalise
   WEBDL/WEB-DL/WEBRip vers `WEB` à l'upload (voir `source_aliases`).
-  Incident réel : Van Wilder 3 (2009), déjà uploadé par l'utilisateur
+  Van Wilder 3 (2009), déjà uploadé par l'utilisateur
   lui-même, signalé comme gap.
 - **Nom proposé sans tag de langue malgré des pistes FR/EN réelles dans le
   fichier** (`upload_prep.py`) : `preview_upload` déduit maintenant un
@@ -549,8 +547,7 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   installation faite via ce script (ou `update.sh`, qui l'appelle)
   affichait "Génération de .torrent indisponible : pip install
   nfogen[automation]" dès qu'on cliquait sur "Confirmer" dans "Préparer
-  l'upload", sans que rien ne le signale avant ce moment précis (retour
-  utilisateur, 2026-09-06).
+  l'upload", sans que rien ne le signale avant ce moment précis.
 - **Aucun dossier de mise en scène écrivable par défaut** : sans
   configuration manuelle de `staging_dir`, rien n'empêchait de pointer par
   erreur vers le NAS source (accédé en LECTURE SEULE, voir AUTOMATION.md
@@ -561,8 +558,7 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   `gapscan_config.json` UNIQUEMENT si aucun `staging_dir` n'est déjà
   choisi.
 - **"Confirmer" plantait avec `[Errno 17] File exists`** quand un fichier
-  restait dans le dossier de mise en scène après un essai précédent
-. `commit_upload()` s'appuie désormais
+  restait dans le dossier de mise en scène après un essai précédent. `commit_upload()` s'appuie désormais
   sur l'historique "déjà traité" (sous-projet 8) pour décider : un titre
   jamais confirmé/envoyé avec succès est régénéré sans risque (toujours
   depuis la source locale déjà sur le NAS, **jamais un nouveau
@@ -576,7 +572,7 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   impossible (repli copie complète), régénérer un dossier de mise en
   scène déjà présent rejouait la copie en entier, ressenti par
   l'utilisateur comme un re-téléchargement ("il me re télécharge les
-  mkv", note. `stage_file`/`stage_files`
+  mkv"). `stage_file`/`stage_files`
   reconnaissent désormais un fichier déjà en place et de la même taille
   que sa source : ni hardlink ni copie refaits dans ce cas, régénération
   réservée au vrai déchet (taille différente).
@@ -590,7 +586,7 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   message clair — un titre déjà confirmé/envoyé voit aussi son `.torrent`
   et son `.nfo` protégés (jamais retouchés), comme le fichier média.
 - **"Envoyer à C411" n'attachait jamais `.torrent`/`.nfo` au brouillon**
-  (note, quatre essais réels successifs,
+  (quatre essais réels successifs,
   chacun vérifié en conditions réelles) : le corps JSON de `POST`/`PATCH
   /api/user/drafts` envoyait `.torrent`/`.nfo` sous les clés `torrent`/
   `nfo` (titre/description corrects, fichiers ignorés) ; un essai en
@@ -604,8 +600,7 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   l'API restructure ces champs plats en objets imbriqués à la lecture
   (asymétrie écriture/lecture jamais documentée). `create_draft()`/
   `update_draft()` gagnent `torrent_filename`/`nfo_filename`.
-- **Brouillon toujours nommé "Brouillon sans titre" sur le site C411**
- — le champ `name` (libellé affiché
+- **Brouillon toujours nommé "Brouillon sans titre" sur le site C411** — le champ `name` (libellé affiché
   dans la liste des brouillons, distinct du `title`) n'était jamais
   envoyé, rendant les brouillons impossibles à distinguer entre eux.
   Aligné sur le titre de la release.

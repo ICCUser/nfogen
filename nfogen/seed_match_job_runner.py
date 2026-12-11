@@ -1,5 +1,6 @@
 """Execution en tache de fond du telechargement + verification d'une
-correspondance de seed (AUTOMATION.md, meme patron que integrity_job_runner.py (thread + job_id + polling,
+correspondance de seed (AUTOMATION.md) :
+meme patron que integrity_job_runner.py (thread + job_id + polling,
 etat en memoire uniquement).
 
 Chaque job est une tache du registre task_manager (kind "seed_match", sans

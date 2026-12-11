@@ -1,6 +1,6 @@
 """Tests de nfogen.library_inventory_store (persistance de l'inventaire
 Bibliotheque -- meme patron que gapscan_results_store.py, mais un fichier
-separe : voir docs/superpowers/specs/2026-09-12-library-inventory-cache-design.md)."""
+separe)."""
 from __future__ import annotations
 
 import threading

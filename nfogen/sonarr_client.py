@@ -24,7 +24,7 @@ import httpx
 # sequentiel sur une petite instance Sonarr distante.
 #
 # Cette instance Sonarr est jointe via WireGuard (VPN vers une machine
-# hebergee ailleurs, mesure reelle,
+# hebergee ailleurs) : mesure reelle,
 # `curl` isole vers /api/v3/episodefile = 117ms, contre 1-5ms attendus sur
 # un LAN local. Hypothese testee en prod : passer de 8 a 24 en parallele
 # --> AUCUN gain mesure (6.1s puis 6.2s, mesures reelles utilisateur) --
@@ -60,7 +60,7 @@ class SonarrSeasonFile:
     episode_file_count: int
     # Sonarr identifie une serie par TVDB (voir `tvdb_id`), mais expose
     # AUSSI un `tmdbId` (cross-reference qu'il maintient lui-meme) --
-    # confirme en conditions reelles le 2026-09-06 (note :
+    # confirme en conditions reelles le 2026-09-06 (
     # "tmdb possede bien quelque chose... meme dans sonarr le lien est
     # https://www.themoviedb.org/tv/63174"), jamais lu jusqu'ici. Permet
     # la meme verification anti-doublon C411 (TMDB-only) que pour un film.
@@ -88,7 +88,7 @@ class SonarrSeasonFile:
     # saison, telles que rapportees par Sonarr (episodeFile.size) -- utilise
     # par gapscan_library._compute_seed_match pour comparer a la taille
     # d'un pack C411, SANS jamais faire de os.path.getsize() sur les
-    # fichiers locaux (voir RadarrMovieFile.size_bytes, meme incident reel).
+    # fichiers locaux (voir RadarrMovieFile.size_bytes, meme probleme de performance).
     size_bytes: Optional[int] = None
 
 
@@ -103,8 +103,8 @@ class SonarrSeriesDetails:
     genres: list[str] = field(default_factory=list)
     directors: list[str] = field(default_factory=list)
     cast: list[str] = field(default_factory=list)
-    # Confirmes disponibles en conditions reelles le 2026-09-06 (retour
-    # utilisateur, GET /api/v3/series/{id}) : `firstAired`, `runtime`
+    # Confirmes disponibles en conditions reelles le 2026-09-06
+    # (GET /api/v3/series/{id}) : `firstAired`, `runtime`
     # (minutes), `network`, `certification`. Pas de "pays de production"
     # -- absent de la reponse Sonarr, jamais devine (voir upload_description.j2).
     release_date: Optional[str] = None  # ISO (YYYY-MM-DD), tel que retourne par Sonarr
@@ -192,7 +192,7 @@ class SonarrClient:
         comparer a C411 pour elle. La saison 0 (convention Sonarr pour les
         "Specials" -- extras/bonus/hors-serie) est exclue : ce n'est pas
         une vraie saison diffusee, elle ne correspond a aucune convention
-        de pack C411 standard (incident reel corrige le 2026-08-26,
+        de pack C411 standard (bug corrige :
         "Misfits S00" remontait a tort dans les resultats).
         """
         all_series = self.list_series()

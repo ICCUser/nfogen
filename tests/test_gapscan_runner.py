@@ -109,7 +109,7 @@ def test_start_relays_selection_to_run_gapscan(monkeypatch):
 
 
 def test_start_carries_previous_results_for_selection_even_without_incremental(monkeypatch):
-    """Bug reel signale par l'utilisateur (2026-09-09) : le bouton "Verifier
+    """Bug reel : le bouton "Verifier
     sur le tracker" (selection manuelle) appelle toujours `start(...,
     incremental=False, selection=...)` cote frontend -- sans ce carry-over,
     `run_gapscan` n'a aucun `previous_results` pour reprendre les items HORS
@@ -178,7 +178,7 @@ def test_start_runs_scan_and_reports_done_with_results():
 
 
 def test_start_populates_the_log_with_each_scanned_title():
-    """voir en direct ce que le scan est
+    """Voir en direct ce que le scan est
     en train de faire, pas seulement un compteur."""
     c411 = FakeC411(movie_results=[])
     radarr = FakeRadarr(movies=[_movie()])

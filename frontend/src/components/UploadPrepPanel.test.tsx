@@ -37,8 +37,8 @@ import {
 import { ApiError } from "../api/types";
 import type { SeasonPackRequest, UploadGroupProposal, UploadPreviewJob } from "../api/types";
 
-/** Le calcul de l'apercu passe desormais par une tache de fond (retour
- * utilisateur, 2026-09-09) -- ce helper simule un job qui se termine
+/** Le calcul de l'apercu passe desormais par une tache de fond
+ * -- ce helper simule un job qui se termine
  * immediatement en "done" avec `groups` comme resultat, pour que les
  * tests existants (ecrits pour l'ancien appel synchrone) n'aient qu'a
  * remplacer `vi.mocked(prepareUploadPreview).mockResolvedValue(X)` par
@@ -127,8 +127,8 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-it("la boite de dialogue reste bornee en hauteur, defilable en interne (incident reel, gros pack)", async () => {
-  /* note, screenshot) : un gros pack (beaucoup
+it("la boite de dialogue reste bornee en hauteur, defilable en interne (gros pack)", async () => {
+  /* Un gros pack (beaucoup
    * de fichiers listes) faisait grandir la boite de dialogue sans limite,
    * bien plus haut que l'ecran -- impossible de voir l'en-tete/le bouton
    * Fermer une fois scrolle au milieu de la liste. La boite doit rester
@@ -138,8 +138,8 @@ it("la boite de dialogue reste bornee en hauteur, defilable en interne (incident
   renderPanel({ localPaths: ["/media/movie.mkv"], title: "Movie", onClose: vi.fn() });
 
   // Le plafonnement en hauteur/defilement interne vit sur le panneau du
-  // tiroir (Drawer), pas sur le <dialog> plein ecran qui l'englobe (retour
-  // utilisateur, 2026-09-12 : conversion overlay -> tiroir ; audit front
+  // tiroir (Drawer), pas sur le <dialog> plein ecran qui l'englobe
+  // (conversion overlay -> tiroir ; audit front
   // 2026-10-14 : passage au <dialog> natif).
   await screen.findByRole("dialog");
   const drawerContent = screen.getByTestId("drawer-panel");
@@ -148,7 +148,7 @@ it("la boite de dialogue reste bornee en hauteur, defilable en interne (incident
 });
 
 it("charge et affiche l'apercu au montage avec le titre deja connu (GapResult) comme override par defaut", async () => {
-  /* Cas reel signale par l'utilisateur (2026-08-28, "Les Fils du vent") :
+  /* Cas reel ("Les Fils du vent") :
    * le titre Radarr/Sonarr est deja affiche dans l'en-tete du panneau --
    * jamais reutilise jusqu'ici pour le nommage, qui redecouvrait un titre
    * (souvent anglais) depuis le nom de fichier au lieu de ca. */
@@ -374,7 +374,7 @@ it("Uploader directement lance d'abord une verification d'integrite avant sendTo
 });
 
 it("explique la verification approfondie (decodage complet, uniquement upload direct) pendant qu'elle tourne", async () => {
-  // "cette etape est tres longue, manque
+  // "Cette etape est tres longue, manque
   // d'info, j'ai zappe pourquoi ca fait ca" -- la barre de progression
   // n'expliquait ni QUOI (decodage complet) ni POURQUOI (uniquement pour
   // un envoi direct, jamais un brouillon).
@@ -465,7 +465,7 @@ it("Creer un brouillon n'appelle jamais verifyIntegrity", async () => {
 });
 
 it("affiche l'avertissement d'ajout qBittorrent quand present (upload direct)", async () => {
-  /* "le torrent n'est jamais envoye a
+  /* "Le torrent n'est jamais envoye a
    * qbit !!!!" -- ajout auto a qBittorrent en mode direct, best-effort. */
   const user = userEvent.setup();
   mockPreview(ONE_GROUP);
@@ -725,7 +725,7 @@ it("Fermer ne demande jamais confirmation, meme avec un groupe pret non envoye -
 });
 
 it("affiche un message explicatif et la progression pendant l'analyse, jusqu'a resolution", async () => {
-  /* "juste Calcul de l'apercu [...] je
+  /* "Juste Calcul de l'apercu [...] je
    * me suis fait avoir" -- le simple "Calcul de l'apercu…" muet devient un
    * message explicatif + une vraie progression (utile pour un pack), sans
    * bloquer le reste du formulaire. */

@@ -82,7 +82,7 @@ _YEAR_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")
 def _filter_by_year(matches: list[TorznabRelease], year: Optional[int]) -> list[TorznabRelease]:
     """Ecarte les matches d'un repli par TITRE dont le millesime explicite
     differe de `year` (ex. plusieurs films distincts partagent le meme
-    titre a des annees differentes -- incident reel, "Joker" 2015/2019/
+    titre a des annees differentes "Joker" 2015/2019/
     2024). Une release sans annee detectable dans son titre n'est pas
     ecartee par prudence (ambigu plutot que silencieusement ignore)."""
     if year is None:
@@ -194,7 +194,7 @@ def scan_movie(
     # Une erreur C411 (429, 520, timeout...) sur CE titre ne doit pas
     # empecher de savoir ce qu'on connait deja localement, ni interrompre
     # le reste du scan (voir run_gapscan, qui continue sur les titres
-    # suivants) -- incident reel du 2026-08-25.
+    # suivants).
     try:
         matches = c411.search_movie(imdb_id=movie.imdb_id, tmdb_id=tmdb_id)
         if not matches:
@@ -203,13 +203,13 @@ def scan_movie(
             # tmdbid ne sont PAS systematiquement presents sur les releases
             # C411 (cf. GAPSCAN.md), une recherche par ID peut donc echouer
             # a tort. Filtre par annee pour ne pas confondre des films
-            # homonymes de millesimes differents (incident reel, "Joker").
+            # homonymes de millesimes differents (cas reel : "Joker").
             matches = _filter_by_year(c411.search_movie(query=movie.title), movie.year)
         if not matches:
             # Repli par titre ALTERNATIF : C411 est un tracker francophone,
             # qui liste souvent un film sous son titre de sortie/diffusion
-            # FR, pas l'original (incident reel, "Wild Card" -> "Joker",
-            # note. S'arrete au premier titre
+            # FR, pas l'original (cas reel : "Wild Card" -> "Joker").
+            # S'arrete au premier titre
             # alternatif qui trouve quelque chose.
             for alt_title in movie.alternate_titles:
                 if alt_title == movie.title:
@@ -385,7 +385,7 @@ def run_gapscan(
     par `gapscan_runner.py` pour exposer une progression via
     `GET /gapscan/status` sans dupliquer cette boucle ailleurs.
 
-    `on_item(resultat)` (optionnel, AUTOMATION.md -- voir ce que le scan est en train de faire en direct) :
+    `on_item(resultat)` (optionnel, AUTOMATION.md : voir ce que le scan est en train de faire en direct) :
     appele juste APRES chaque item REELLEMENT interroge sur le tracker,
     avec son `GapResult` complet -- jamais appele pour un item repris tel
     quel (`only`/`selection`, voir plus bas), qui n'a rien de nouveau a
@@ -394,11 +394,11 @@ def run_gapscan(
     `previous_results` (mode incremental, optionnel) : resultats du dernier
     scan termine -- un titre deja COVERED et inchange localement est repris
     tel quel sans reinterroger C411 (voir `_can_reuse`), sauf s'il depasse
-    `max_age_seconds`. note.
+    `max_age_seconds`.
 
     `only` ("movies"/"series"/None) : ne scanne qu'une des deux bibliotheques
     -- pour repartir la charge sur plusieurs sessions (limite C411 confirmee :
-    15 requetes/min). note.
+    15 requetes/min).
 
     `selection` (AUTOMATION.md, sous-projet 8, optionnel) : ensemble de cles
     (`movie_key`/`series_key`) -- si fourni, seuls les items dont la cle est
@@ -406,7 +406,8 @@ def run_gapscan(
     items (locaux, hors selection) sont repris tels quels depuis
     `previous_results` s'ils y figurent, sinon simplement absents du
     resultat (jamais recalcules a vide). A priorite sur `only` si les deux
-    sont fournis -- combiner les deux n'a pas de sens. "pour eviter de scan comme un porc toute la bibliotech".
+    sont fournis -- combiner les deux n'a pas de sens. Objectif : eviter de rescanner
+    toute la bibliotheque.
 
     `sonarr_path_mappings`/`radarr_path_mappings` : tables de resolution de
     chemin distant -> local, une par connexion (voir AUTOMATION.md,
@@ -462,8 +463,7 @@ def run_gapscan(
             on_progress(index, total)
     results.extend(carried_over)
     # `only` restreint ce qui est REINTERROGE cette passe, jamais ce qui est
-    # CONSERVE du dernier scan -- incident reel signale par l'utilisateur
-    # (2026-08-28) : un scan "Films seulement" effacait les series deja
+    # CONSERVE du dernier scan -- un scan "Films seulement" effacait les series deja
     # scannees precedemment (et vice versa) au lieu de les laisser intactes.
     # Non applicable quand `selection` est fourni (deja gere ci-dessus, a
     # la granularite du titre individuel plutot que de la bibliotheque).

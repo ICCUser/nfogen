@@ -117,7 +117,7 @@ def test_single_movie_file_proposes_a_name_and_matching_staged_file():
 
 
 def test_hdr_from_real_mediainfo_is_added_to_the_release_name():
-    """Retour reel de moderation C411, 2026-09-15 (rejet "Madagascar 2") :
+    """Exigence de moderation C411 :
     le nom de fichier source ne mentionne jamais le HDR (pas une
     convention de nommage scene systematique), seul le VRAI MediaInfo du
     fichier (hdr_format) le sait -- doit se retrouver dans le nom de
@@ -222,7 +222,7 @@ def test_empty_local_paths_returns_empty_list():
 
 
 def test_preview_upload_season_pack_produces_one_group_with_prefixed_staged_names():
-    """pack multi-saisons -- un seul
+    """Pack multi-saisons -- un seul
     GroupProposal, staged_name prefixe par saison (S05/..., S06/...) pour
     que file_staging.stage_files() mette en scene la structure imbriquee
     attendue (aucun changement necessaire a stage_files() lui-meme)."""
@@ -283,7 +283,7 @@ def test_preview_upload_season_pack_extraction_failure_is_a_soft_warning():
 
 
 def test_preview_upload_reports_progress_per_file():
-    """"juste Calcul de l'apercu [...] je
+    """"Juste Calcul de l'apercu [...] je
     me suis fait avoir" -- upload_preview_job_runner.py a besoin d'une
     vraie progression pour un pack de plusieurs fichiers (l'extraction
     d'UN SEUL fichier reste indivisible, MediaInfo.parse() ne s'interrompt
@@ -330,7 +330,7 @@ def test_preview_upload_season_pack_reports_progress_per_file():
 
 
 def test_preview_upload_title_override_replaces_filename_derived_title():
-    """Cas reel signale par l'utilisateur (2026-08-28) : le titre Sonarr/
+    """Cas reel : le titre Sonarr/
     Radarr ('A Guy And A Girl') ne correspond pas au titre officiel attendu
     par C411 ('Un Gars, Une Fille'). L'override s'applique au nom de pack
     ET au nom individuel de chaque fichier."""
@@ -378,7 +378,7 @@ def test_commit_single_file_stages_and_builds_torrent(tmp_path, monkeypatch):
     assert result.nfo_path == str(staging_dir / "Movie.2020.1080p.x264-TEAM.nfo")
     nfo_text = _Path(result.nfo_path).read_text(encoding="utf-8")
     assert "General" in nfo_text
-    # Retour reel de moderation C411 (2026-09-15) : un rejet "-TEAM ou
+    # Un rejet "-TEAM ou
     # -NOTAG manquant" pour l'equipe UHD s'est revele porter sur le .nfo, pas
     # le nom de fichier -- le .nfo doit donc mentionner explicitement le nom
     # de release complet (donc l'equipe), pas seulement le dump MediaInfo brut.
@@ -441,10 +441,10 @@ def _configure_staging(monkeypatch, staging_dir, extract_text="General\nFormat :
 
 
 def test_commit_reuses_an_already_staged_pack_without_recopying(tmp_path, monkeypatch):
-    """Incident reel (2026-09-06) : une saison deja entierement mise en
+    """Une saison deja entierement mise en
     scene lors d'un essai precedent se faisait integralement re-copier
     depuis le NAS (montage reseau, hardlink impossible) a chaque nouvelle
-    tentative de "Confirmer" -- note : "il me re telecharge
+    tentative de "Confirmer" -- "il me re telecharge
     les mkv". Chaque fichier de taille identique a sa source doit rester
     intact, meme sans savoir si le titre a deja ete traite."""
     staging_dir = tmp_path / "staging"
@@ -478,7 +478,7 @@ def test_commit_reuses_an_already_staged_pack_without_recopying(tmp_path, monkey
 
 
 def test_commit_regenerates_a_stale_unprocessed_staged_file(tmp_path, monkeypatch):
-    """Incident reel signale par l'utilisateur (2026-09-06) : un fichier
+    """Un fichier
     laisse par un essai precedent (jamais confirme/envoye avec succes)
     faisait planter "Confirmer" avec un OSError brut ('[Errno 17] File
     exists'). Un tel dechet, jamais enregistre dans l'historique, est
@@ -519,7 +519,7 @@ def test_commit_raises_a_clear_error_when_target_exists_and_already_processed(tm
 
 
 def test_commit_regenerates_a_stale_torrent_left_by_a_previous_attempt(tmp_path, monkeypatch):
-    """Incident reel signale par l'utilisateur (2026-09-06) : refaire
+    """Refaire
     'Confirmer' pour un titre pas encore traite, alors que son .torrent
     existait deja (essai precedent), faisait planter la generation avec
     un message brut ('File exists') -- torf refuse nativement d'ecraser
@@ -812,11 +812,11 @@ def test_commit_upload_propagates_cancellation(tmp_path, monkeypatch):
 
 # --------------------------------------------------------------------------- #
 # Indice de langue derive des VRAIES pistes audio du fichier (jamais du nom
-# de fichier) : comble un ecart signale par l'utilisateur -- le nom de
+# de fichier) : comble un ecart constate -- le nom de
 # fichier peut ne porter aucun tag de langue alors que le fichier a bien des
 # pistes FR/EN detectees par MediaInfo (donc connues de GapScan via Radarr,
-# mais invisibles jusqu'ici du moteur de nommage). Attention explicite de
-# l'utilisateur (2026-08-28) : plusieurs langues doivent produire un indice
+# mais invisibles jusqu'ici du moteur de nommage). Point d'attention :
+# plusieurs langues doivent produire un indice
 # qui declenche le prefixe MULTI attendu par C411, pas juste une langue.
 # --------------------------------------------------------------------------- #
 _C411_AUDIO_LANGUAGE_CODES = {
@@ -888,7 +888,7 @@ def test_language_hint_quebec_then_france_keeps_track_order():
 
 
 def test_language_hint_quebec_and_english_tracks():
-    # Cas reel confirme par l'utilisateur (2026-09-13) : fichier deja accepte
+    # Cas reel confirme : fichier deja accepte
     # par C411 avec 2 pistes FR-Quebec + EN (une seule piste FR au total) ->
     # doit rester "FRQ+EN" (pas de VFF impliquee), le profil (language_aliases)
     # le traduit ensuite en tag MULTI.VFQ.
@@ -899,7 +899,7 @@ def test_language_hint_quebec_and_english_tracks():
 
 
 def test_preview_upload_uses_real_audio_tracks_when_filename_has_no_language_tag():
-    """Cas reel signale par l'utilisateur (2026-08-28) : nom de fichier sans
+    """Cas reel : nom de fichier sans
     tag de langue, mais deux pistes audio FR/EN reellement presentes dans le
     fichier -- doit produire MULTI.VFF, pas 'LANGINCONNU'."""
     meta = _fake_metadata(audio_languages=["fre", "eng"])
@@ -912,7 +912,7 @@ def test_preview_upload_uses_real_audio_tracks_when_filename_has_no_language_tag
 
 
 def test_preview_upload_dts_hd_master_audio_uses_the_more_specific_token():
-    """Cas reel signale par l'utilisateur (2026-09-09, "Chronicle") : C411
+    """Cas reel ("Chronicle") : C411
     refusait le titre propose car son token audio "DTS-HD" ne correspondait
     a aucune piste du NFO reel ("DTS-HD MA", "DTS") -- le nom de fichier
     scene source portait "DTS-HDMA" (colle), mais l'alias generique
@@ -929,7 +929,7 @@ def test_preview_upload_dts_hd_master_audio_uses_the_more_specific_token():
 
 def test_preview_upload_plain_dts_hd_uses_dot_separator():
     """Le DTS-HD generique (sans "MA") suit la meme convention a points que
-    le reste du nom -- note."""
+    le reste du nom."""
     paths = ["/media/Movie.2020.MULTI.VFF.1080p.BluRay.DTS-HD.5.1.x264-TEAM.mkv"]
     with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
         proposals = preview_upload(paths)
@@ -1255,7 +1255,7 @@ def test_send_to_tracker_description_includes_new_metadata_fields(tmp_path, monk
 
 
 def test_send_to_tracker_description_includes_hdr_format(tmp_path, monkeypatch):
-    """template C411 perso avec
+    """Template C411 perso avec
     {{HDR}} : nfogen doit s'en inspirer."""
     staged = tmp_path / "Movie.2020.2160p.UHD.BluRay-TEAM.mkv"
     staged.write_bytes(b"video")
@@ -1390,7 +1390,7 @@ def test_send_to_tracker_without_identifiers_does_not_record_history(tmp_path, m
 
 
 def test_send_to_tracker_series_without_tmdb_id_skips_duplicate_check_with_a_warning(tmp_path, monkeypatch):
-    """tmdb_id absent reste possible mais anormal cote serie aussi : Sonarr
+    """`tmdb_id` absent reste possible mais anormal cote serie aussi : Sonarr
     expose bien un `tmdbId` (confirme en conditions reelles, 2026-09-06 --
     voir gapscan.py:scan_series_season), donc ce n'est PAS une limitation
     permanente. Seul un cas rare (Sonarr n'a pas trouve de correspondance
@@ -1606,7 +1606,7 @@ def test_send_to_tracker_calls_tmdb_when_key_configured_and_tmdb_id_present(tmp_
 
 
 def test_send_to_tracker_prefers_tmdb_french_overview_over_radarr(tmp_path, monkeypatch):
-    """Retour reel de moderation C411, 2026-09-13 : "le synopsis est en
+    """"Le synopsis est en
     anglais" -- l'overview de Radarr peut etre dans n'importe quelle langue
     (config metadata Radarr, jamais controlee par nfogen). Des qu'une
     traduction francaise existe cote TMDB, elle doit gagner sur l'overview
@@ -1821,7 +1821,7 @@ def test_send_to_tracker_tmdb_failure_does_not_block_send(tmp_path, monkeypatch)
 
 
 def test_send_to_tracker_direct_adds_torrent_to_qbittorrent_on_success(tmp_path, monkeypatch):
-    """le torrent uploade directement
+    """Le torrent uploade directement
     (source=C411 deja inscrit, voir torrent_builder.py) n'etait jamais
     ajoute a qBittorrent -- deux etapes deliberement separees jusqu'ici
     (voir seed-queue), mais desormais automatique pour l'upload direct
@@ -2273,8 +2273,7 @@ def test_send_to_tracker_rejects_a_staged_path_outside_staging_dir(tmp_path, mon
         )
 
 
-# _classify_subtitle_type -- retour reel de moderation C411, 2026-09-12
-# (pack Lucifer S05, capture d'ecran) : "0/3 pistes conformes". Les 3
+# _classify_subtitle_type -- exigence de moderation C411 : "0/3 pistes conformes". Les 3
 # pistes du pack reel valaient toutes `Forced=No` (flag structurel
 # MediaInfo, forge par HandBrake) tout en portant "French (Forced)" /
 # "French (Forced Narrative)" / "English (CC)" dans leur `Title` libre --
@@ -2315,7 +2314,7 @@ def test_classify_subtitle_type_sdh_hint():
 
 
 def test_classify_subtitle_type_keyword_inside_another_word_is_not_a_false_positive():
-    """"cc" ne doit matcher que le mot "CC", jamais un sous-mot -- voir
+    """"Cc" ne doit matcher que le mot "CC", jamais un sous-mot -- voir
     _SUBTITLE_TYPE_KEYWORDS (limites `\\b`)."""
     assert _classify_subtitle_type(False, "Accessible") == "COMPLET"
 

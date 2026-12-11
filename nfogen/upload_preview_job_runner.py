@@ -2,7 +2,7 @@
 patron que integrity_job_runner.py/commit_job_runner.py (plusieurs taches
 en parallele, job_id par appel a start(), etat en memoire uniquement).
 
-"j'ai le film Bernie qui est ultra long
+"J'ai le film Bernie qui est ultra long
 apres avoir cliqué sur préparer l'upload [...] juste Calcul de l'apercu
 effectivement je me suis fait avoir sur la fonctionnalite que j'ai decide
 de mettre en place" -- un fichier sans debit/frame rate video deja

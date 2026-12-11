@@ -50,8 +50,8 @@ _WORD_START_RE = re.compile(r"\b\w")
 
 def _fold_accents_to_ascii(text: str) -> str:
     """Translittere les caracteres accentues vers leur equivalent ASCII
-    ('e' -> 'e', 'a' -> 'a'...) au lieu de les supprimer -- incident reel
-    (2026-08-28) : "Celibataires... ou Presque" devenait "Clibataires.ou.Presque"
+    ('e' -> 'e', 'a' -> 'a'...) au lieu de les supprimer --
+    "Celibataires... ou Presque" devenait "Clibataires.ou.Presque"
     (le "e" disparaissait completement, pas juste son accent). Decompose en
     caractere de base + marque combinante (NFKD), ne garde que le
     caractere de base. Un caractere sans equivalent latin (japonais...) est
@@ -65,7 +65,7 @@ def _fold_accents_to_ascii(text: str) -> str:
 def _capitalize_each_word(text: str) -> str:
     """Convention scene : chaque mot du titre est capitalise ("Il faut
     sauver" -> "Il Faut Sauver"), pas seulement le premier caractere du
-    titre entier -- incident reel, 2026-08-28. Seule la premiere lettre de
+    titre entier. Seule la premiere lettre de
     chaque mot est forcee en majuscule ; le reste de la casse existante
     n'est JAMAIS modifie (contrairement a `str.title()`, qui abaisserait a
     tort un acronyme comme "FBI" en "Fbi")."""
@@ -82,9 +82,7 @@ def _normalize_title_text(text: str) -> str:
     -- confirme aupres du support C411, 2026-08-28 ("Un Gars, Une Fille" ->
     "Un.Gars.Une.Fille", pas "Un.Gars,.Une.Fille"). Les parentheses, elles,
     sont traitees comme un SEPARATEUR de mot (converties en point), pas
-    retirees entierement -- retour reel de moderation C411, 2026-09-15
-    ("il ne faut pas de caracteres speciaux dans le titre... il faut les
-    remplacer par des '.'", rejets "Rent A Man"/"Madagascar 2") : une
+    retirees entierement -- exigence de moderation C411 : une
     parenthese a l'interieur d'un mot ("tou(t)s") doit devenir "Tou.T.S",
     jamais "Tou(T)S" (caractere non standard laisse tel quel) ni "TouTS"
     (mots colles, perte d'information)."""
@@ -137,7 +135,7 @@ def _detect_via_aliases(text: str, aliases: dict[str, str]) -> str:
 
 
 def _apply_reencode_convention(info: dict[str, str], config: dict[str, Any], reencoded: bool) -> None:
-    """Retour reel C411 (2026-09-19, pack FBI Duo Tres Special) : "Le NFO
+    """Exigence de moderation C411 : "Le NFO
     contient des parametres d'encodage (Encoding settings) avec une source
     WEB [...] la source devrait etre WEBRip" et "le codec devrait etre
     x264 ou x265 (pas H264)". Un fichier dont la piste video porte de vrais
@@ -157,7 +155,7 @@ def _apply_reencode_convention(info: dict[str, str], config: dict[str, Any], ree
 
 
 def _apply_web_codec_convention(info: dict[str, str], config: dict[str, Any]) -> None:
-    """C411 (retour reel de moderation, 2026-09-10, pack Lucifer S05) :
+    """C411 (exigence de moderation C411, pack Lucifer S05) :
     "Une source WEB ne peut pas avoir ce CodecVideo [x265] -- pour une
     source WEB le CodecVideo peut etre H264/H265/AV1. Remplace [X265] par
     [H265] dans le titre." -- un codec video annonce sous forme
@@ -240,7 +238,7 @@ def _extract_release_info(text: str, alias_groups: dict[str, dict[str, str]]) ->
     dans `text`. `alias_groups` : {"language": {...}, "source": {...},
     "video_codec": {...}, "audio_codec": {...}, "hdr": {...}} --
     vocabulaire et normalisation entierement pilotes par le profil.
-    `hdr` (retour reel de moderation C411, 2026-09-15, rejet "Madagascar
+    `hdr` (exigence de moderation C411, rejet "Madagascar
     2" : "Les details video DV/HDR detectes dans le NFO/fichier doivent
     aussi etre presents dans le titre de release") : cle optionnelle,
     absente ou vide si le profil ne declare pas `hdr_aliases`."""
@@ -415,8 +413,7 @@ def propose_video_release_name(
     info_from_filename = _extract_release_info(stems[0], alias_groups)
     info_from_hint = _extract_release_info(hints[0], alias_groups)
     info = _merge_release_info(info_from_hint, info_from_filename)
-    # Retour reel de moderation (2026-09-13, pack Lucifer S03 ; etendu
-    # 2026-09-15, retour reel "Madagascar 2") : le hint (tag `Title`
+    # Exigence de moderation C411 : le hint (tag `Title`
     # embarque dans le fichier, ex. MediaInfo) peut porter la release
     # ORIGINALE avant un reencodage/remux (ex. "BluRay"+"TrueHD" dans le
     # Title embarque d'un fichier reellement remuxe en WEB+AC3 par la
@@ -434,8 +431,7 @@ def propose_video_release_name(
     for _technical_field in ("video_codec", "source", "audio"):
         if info_from_filename[_technical_field]:
             info[_technical_field] = info_from_filename[_technical_field]
-    # Retour reel de moderation C411 (2026-09-19, White Collar / Madagascar
-    # 2) : codec + canaux audio du titre doivent correspondre a la meilleure
+    # Exigence de moderation C411 : codec + canaux audio du titre doivent correspondre a la meilleure
     # piste audio FR du NFO (voir best_audio_label) -- la VRAIE analyse des
     # pistes l'emporte donc meme sur le nom de fichier (qui peut annoncer
     # une autre piste, ex. AAC 2.0 alors que le fichier a aussi de l'EAC3 5.1).

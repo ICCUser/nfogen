@@ -63,7 +63,6 @@ def test_renders_the_tmdb_poster_image():
     la description avait AUSSI 4 bannieres de section hebergees sur
     raw.githubusercontent.com (voir test_renders_plain_text_section_
     headers_no_images ci-dessous), et c'est CA que la moderation visait.
-    Retour reel de l'utilisateur (2026-09-13, upload Lucifer S03 reussi) :
     "l'image de prez du media c'est l'image de tmdb [img]https://
     image.tmdb.org/...[/img] ca ca passe" -- image.tmdb.org est bien
     accepte par C411, seul raw.githubusercontent.com etait refuse."""
@@ -79,7 +78,7 @@ def test_renders_genres_directors_cast():
 
 
 def test_renders_plain_text_section_headers_no_images():
-    """Retour reel de moderation C411, 2026-09-13 : d'abord le poster
+    """D'abord le poster
     TMDB, puis "enleve les bannieres, github n'est pas accepte non plus"
     -- les 4 bannieres de section (Informations/Synopsis/Details
     techniques/Telechargement) etaient des images hebergees sur
@@ -124,7 +123,7 @@ def test_renders_audio_and_subtitle_tables_with_flags():
 
 
 def test_renders_langue_s_bullet_from_audio_tracks():
-    """Retour reel de moderation C411, 2026-09-13 : "Description
+    """"Description
     incomplete -- la section 'Langue(s)' doit contenir la liste des
     pistes audio" -- manquait entierement de la liste "Details
     techniques", seul le tableau audio detaille listait les langues."""
@@ -151,7 +150,7 @@ def test_no_langue_s_bullet_when_no_audio_tracks():
 
 
 def test_renders_subtitle_format_column():
-    """Retour reel de moderation C411, 2026-09-12 (pack Lucifer S05) :
+    """Exigence de moderation C411 :
     "0/3 pistes conformes" -- le format de piste (SRT/ASS/PGS/Timed
     Text/...) manquait completement du tableau BBCode, en plus du Type."""
     out = render_upload_description("c411", FULL_CONTEXT)
@@ -160,7 +159,7 @@ def test_renders_subtitle_format_column():
 
 
 def test_renders_container_and_hdr_format():
-    """template C411 perso avec
+    """Template C411 perso avec
     {{CONTAINER}}/{{HDR}} : nfogen doit s'en inspirer."""
     out = render_upload_description("c411", FULL_CONTEXT)
     assert "MKV" in out
@@ -169,7 +168,7 @@ def test_renders_container_and_hdr_format():
 
 def test_renders_release_date_runtime_certification_distributor():
     """Champs confirmes disponibles en conditions reelles le 2026-09-06
-    (note, GET /api/v3/movie et /api/v3/series reels)."""
+    (GET /api/v3/movie et /api/v3/series reels)."""
     out = render_upload_description("c411", FULL_CONTEXT)
     assert "2010-07-15" in out
     assert "2h28min" in out

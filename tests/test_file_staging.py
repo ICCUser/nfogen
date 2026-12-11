@@ -54,7 +54,7 @@ def test_stage_file_reraises_other_os_errors(tmp_path, monkeypatch):
 
 
 def test_stage_file_raises_file_exists_error_when_target_already_present(tmp_path):
-    """Incident reel signale par l'utilisateur (2026-09-06) : un fichier
+    """Un fichier
     laisse par un essai precedent faisait planter la mise en scene avec un
     OSError brut ('[Errno 17] File exists'). Toujours une erreur par
     defaut (sans `overwrite`), mais un type precis (FileExistsError,
@@ -72,7 +72,7 @@ def test_stage_file_raises_file_exists_error_when_target_already_present(tmp_pat
 
 
 def test_stage_file_skips_when_target_already_matches_source_size(tmp_path):
-    """Incident reel (2026-09-06) : un pack deja entierement mis en scene
+    """Un pack deja entierement mis en scene
     lors d'un essai precedent se faisait integralement re-copier a chaque
     nouvelle tentative de Confirmer -- vecu comme un re-telechargement par
     l'utilisateur (source sur un montage reseau distinct du dossier de
@@ -267,7 +267,7 @@ def test_stage_files_propagates_cancellation_from_a_file_mid_pack(tmp_path, monk
     assert not (target_dir / "E02.mkv").exists()  # jamais tente, la boucle s'arrete au premier fichier
 
 
-# manifest_dir -- note reel, 2026-09-12 : source sur un NAS
+# manifest_dir -- source sur un NAS
 # distant relie en WireGuard site-to-site (montage reseau, donc TOUJOURS
 # en repli copie complete cote hardlink -- jamais de hardlink direct
 # possible avec la source). Un simple renommage cosmetique du fichier de

@@ -37,7 +37,7 @@ def _video_name_proposal_section(profile: str) -> dict[str, Any]:
 
 
 def video_name_proposal_config(profile: str) -> dict[str, Any]:
-    """rules.json -> video -> name_proposal (dict vide si inconnu)."""
+    """Rules.json -> video -> name_proposal (dict vide si inconnu)."""
     return _video_name_proposal_section(profile)
 
 

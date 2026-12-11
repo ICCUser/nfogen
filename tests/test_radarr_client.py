@@ -211,7 +211,7 @@ def test_get_movie_details_degrades_gracefully_when_fields_absent():
 
 def test_get_movie_details_parses_release_date_runtime_studio_certification():
     """Champs confirmes disponibles en conditions reelles le 2026-09-06
-    (note, GET /api/v3/movie/{id} reel) -- `releaseDate`
+    (GET /api/v3/movie/{id} reel) -- `releaseDate`
     (prioritaire, sinon `physicalRelease`/`inCinemas`), `runtime`
     (minutes), `studio`, `certification`."""
     def handler(request: httpx.Request) -> httpx.Response:

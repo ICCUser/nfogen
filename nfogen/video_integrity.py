@@ -87,8 +87,7 @@ def verify_video_file(
     audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
 
     errors: list[str] = []
-    # Note reel (2026-09-13, pack Lucifer S03, fichiers
-    # .m4v/tx3g) : `-map 0` mappe AUSSI les pistes de sous-titres --
+    # `-map 0` mappe AUSSI les pistes de sous-titres --
     # certains codecs de sous-titres (ex. tx3g) n'ont pas d'encodeur par
     # defaut pour le format `null`, ffmpeg echoue immediatement
     # ("Automatic encoder selection failed [...] Default encoder for
@@ -153,7 +152,7 @@ def verify_staged_media(
     on_progress: Optional[Callable[[float], None]] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> VideoIntegrityReport:
-    """staged_path : UN fichier (film) ou UN dossier (serie / pack de
+    """`staged_path` : UN fichier (film) ou UN dossier (serie / pack de
     saisons, voir upload_prep.CommitResult.staged_path). Enumere tous
     les fichiers video (extract.VIDEO_EXTS) recursivement et agrege un
     rapport par fichier en un seul VideoIntegrityReport -- erreurs/

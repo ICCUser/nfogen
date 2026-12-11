@@ -93,7 +93,7 @@ def test_requires_base_url_username_and_password():
 
 
 def test_verify_ssl_defaults_to_true_when_building_its_own_http_client(monkeypatch):
-    """certificat auto-signe frequent sur
+    """Certificat auto-signe frequent sur
     un WebUI qBittorrent en HTTPS local -- verification TLS active par
     defaut, l'utilisateur doit explicitement l'assouplir pour SON
     instance (voir gapscan_config_store.effective_qbittorrent())."""
@@ -172,7 +172,7 @@ def test_list_torrents_wraps_http_errors():
 
 
 # --------------------------------------------------------------------------- #
-# paused/tags sur add_torrent, resume() (# seed d'une release C411 deja possedee, sans re-upload)
+# paused/tags sur add_torrent, resume() (seed d'une release C411 deja possedee, sans re-upload)
 # --------------------------------------------------------------------------- #
 def test_add_torrent_sends_paused_and_tags_when_given():
     captured: dict = {}

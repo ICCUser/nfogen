@@ -14,8 +14,7 @@ export default function SettingsPage() {
   const [baseUrlSaved, setBaseUrlSaved] = useState(false);
 
   // Configuration GLOBALE (Sonarr/Radarr/qBittorrent/TMDB/mise en scene/
-  // mappings de chemins) : migree depuis LibraryPage (note,
-  // 2026-09-07 -- independante du profil de tracker actif, pas sa place
+  // mappings de chemins) : migree depuis LibraryPage (independante du profil de tracker actif, pas sa place
   // sur la page Bibliotheque). Repliee par defaut, depliee automatiquement
   // si ni Sonarr ni Radarr ne sont configures (voir l'effet plus bas).
   const { profile } = useProfile();

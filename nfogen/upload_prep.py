@@ -52,8 +52,8 @@ except ImportError:
     _TORRENT_BUILDER_AVAILABLE = False
 
 # Mots-cles reperes dans le `Title` MediaInfo libre d'une piste de
-# sous-titres, dans l'ordre de priorite ou ils doivent etre testes (retour
-# reel de moderation C411, 2026-09-12, pack Lucifer S05 : "0/3 pistes
+# sous-titres, dans l'ordre de priorite ou ils doivent etre testes
+# (exigence de moderation C411 : "0/3 pistes
 # conformes" -- le flag structurel MediaInfo `Forced` s'est revele NON
 # fiable sur ces fichiers reels, forge par HandBrake avec `Forced=No` alors
 # que le `Title` disait "French (Forced)"/"French (Forced Narrative)"/
@@ -193,7 +193,7 @@ class CommitResult:
 def group_by_team(filenames: list[str], hints: list[Optional[str]]) -> list[list[int]]:
     """Groupe les index de `filenames` par tag d'equipe detecte (meme
     priorite indice > nom de fichier que `name_proposal.propose_video_release_name`).
-    Resout un cas reel signale par l'utilisateur : un pack assemble a
+    Resout un cas reel : un pack assemble a
     partir de plusieurs releases (tags d'equipe differents) ne doit plus
     faire echouer toute la proposition en bloc -- chaque equipe devient
     son propre groupe, propose independamment. Aucun tag detecte = son
@@ -412,11 +412,12 @@ def preview_upload(
     sous-projet 5) : remplace le titre deduit du nom de fichier pour TOUS
     les groupes de cet appel (ex. titre officiel du tracker different du
     titre Sonarr/Radarr, "A Guy And A Girl" -> "Un Gars, Une Fille").
-    `season_pack` (AUTOMATION.md, court-circuite tout ce qui precede -- `local_paths` est alors ignore,
+    `season_pack` (AUTOMATION.md) :
+    court-circuite tout ce qui precede -- `local_paths` est alors ignore,
     voir `_preview_season_pack`. `on_progress`/`cancel_event` : voir
     `_preview_season_pack` -- meme role ici, pour upload_preview_job_runner.py."""
     if not (title_override and title_override.strip()):
-        # Retour reel de moderation C411 (2026-09-19) : "Le Titre de la
+        # "Le Titre de la
         # release doit etre en Francais" (= titre TMDB dans la langue du
         # tracker), pas le titre Radarr/Sonarr souvent anglais. Ordre :
         # titre saisi > titre TMDB localise > `fallback_title` (titre
@@ -460,7 +461,7 @@ def preview_upload(
     for m in metas:
         title_tag = m.get("general_title") or ""
         audio_hint = _language_hint_from_audio_tracks(m.get("audio_languages") or [], language_codes)
-        # Retour reel de moderation C411, 2026-09-15 (rejet "Madagascar 2") :
+        # Exigence de moderation C411 :
         # "Les details video DV/HDR detectes dans le NFO/fichier doivent
         # aussi etre presents dans le titre de release" -- le nom de
         # fichier source n'a aucune raison de mentionner le HDR (ce n'est
@@ -590,7 +591,7 @@ def commit_upload(
     `media_type`/`radarr_movie_id`/`sonarr_series_id`/`season_number`
     (AUTOMATION.md, sous-projet 8, tous optionnels) : decident si un
     fichier deja present dans le dossier de mise en scene peut etre
-    regenere sans risque -- incident reel, 2026-09-06 ("[Errno 17] File
+    regenere sans risque ("[Errno 17] File
     exists" sur un dechet d'un essai precedent). Un titre JAMAIS enregistre
     comme confirme/envoye (voir upload_history_store.py) est considere
     comme un dechet sur a regenerer (toujours depuis la source locale,
@@ -641,8 +642,7 @@ def commit_upload(
             )
             staged_path = target_dir
             # Un seul .nfo pour tout le pack (pas un par episode) : coherent
-            # avec un seul release_name / .torrent par groupe (confirme par
-            # l'utilisateur, 2026-08-28).
+            # avec un seul release_name / .torrent par groupe.
             raw_text = extract.extract_video_dir_text(Path(staged_path))
 
         if on_progress:
@@ -776,10 +776,8 @@ def send_to_tracker(
                 sonarr.close()
 
     # Enrichissement TMDB best-effort (Pays/Createur(s)/Note) -- absent des
-    # deux API Radarr/Sonarr, confirme par des dumps reels (voir
-    # docs/superpowers/specs/2026-09-07-template-charte-tmdb-design.md).
-    # Silencieux sur toute erreur : ne bloque jamais l'envoi (decision
-    # utilisateur, 2026-09-07).
+    # deux API Radarr/Sonarr, confirme par des dumps reels.
+    # Silencieux sur toute erreur : ne bloque jamais l'envoi.
     country, tmdb_rating, creators = None, None, []
     tmdb_api_key = gapscan_config_store.effective_tmdb_api_key()
     # Retour C411, 2026-09-07 : tous les elements de la presentation
@@ -799,8 +797,7 @@ def send_to_tracker(
     if tmdb_api_key and tmdb_id:
         try:
             tmdb_client = TMDBClient(tmdb_api_key)
-            # Langue du synopsis TMDB configurable PAR PROFIL (retour
-            # utilisateur, 2026-09-13 : "il faudrait pouvoir choisir la
+            # Langue du synopsis TMDB configurable PAR PROFIL ("il faudrait pouvoir choisir la
             # langue du tracker afin de recuperer les info TMDB [...] en
             # FR, EN etc.") -- voir tracker_profile.tmdb_language(),
             # "fr-FR" par defaut (comportement historique).
@@ -813,7 +810,7 @@ def send_to_tracker(
             finally:
                 tmdb_client.close()
             country, tmdb_rating, creators = extra.country, extra.vote_average, extra.creators
-            # Retour reel de moderation C411, 2026-09-13 : "le synopsis est
+            # "Le synopsis est
             # en anglais" -- `overview` ci-dessus vient de Radarr/Sonarr,
             # dans la langue de LEUR propre config metadata (souvent
             # l'anglais par defaut), jamais controlee par nfogen. TMDB sait
@@ -880,8 +877,7 @@ def send_to_tracker(
         })
     subtitle_rows = []
     for t in first_metadata.get("subtitle_tracks", []):
-        # Retour reel de moderation, 2026-09-13 (dump MediaInfo reel,
-        # fichier mkvmerge) : certains fichiers ne renseignent JAMAIS le
+        # Exigence de moderation C411 : certains fichiers ne renseignent JAMAIS le
         # champ Language formel d'une piste de sous-titres -- seul le
         # `title` libre porte la langue (ex. "French forced"). Repli geree
         # par resolve_language() lui-meme (voir languages.py).
@@ -909,7 +905,7 @@ def send_to_tracker(
         )
     presentation_warning = "\n".join(presentation_warnings) or None
 
-    # Retour reel de moderation C411, 2026-09-13 : "L'hebergeur que tu
+    # "L'hebergeur que tu
     # utilises pour la banniere n'est pas accepte" (poster TMDB) puis
     # "enleve les bannieres, github n'est pas accepte non plus" (les 4
     # bannieres de section, hebergees sur raw.githubusercontent.com) --

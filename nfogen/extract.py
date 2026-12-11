@@ -60,14 +60,13 @@ def extract_video_text(source: Path, *, full: bool = False) -> str:
         raise FileNotFoundError(f"Fichier introuvable : {source}")
     # Analyse RAPIDE d'abord (parse_speed=0.5, defaut pymediainfo) : verifie
     # si le debit de la piste video est deja isole avant d'escalader vers
-    # une analyse COMPLETE (parse_speed=1.0). Incident reel (2026-08-30) :
-    # un fichier CRF (HandBrake) a plusieurs pistes audio n'a pas de
+    # une analyse COMPLETE (parse_speed=1.0). # un fichier CRF (HandBrake) a plusieurs pistes audio n'a pas de
     # "Bit rate" video en analyse partielle (MediaInfo n'arrive pas a
     # isoler la taille du flux video seul), meme si la valeur est
     # parfaitement calculable en scannant tout le fichier -- C411 rejette
     # l'upload car sa description "Generee automatiquement" lit ce champ
     # dans le .nfo. MAIS forcer l'analyse complete SYSTEMATIQUEMENT causait
-    # une regression reelle (2026-09-04, note : "ca fait 10
+    # une regression reelle (2026-09-04, "ca fait 10
     # minutes") -- lecture integrale de chaque fichier a chaque extraction,
     # meme quand l'analyse rapide suffisait deja (l'immense majorite des
     # cas). L'analyse complete ne se declenche desormais que si necessaire.
@@ -123,8 +122,8 @@ def extract_video_metadata(source: Path) -> dict[str, Any]:
         "audio_languages": [t.language for t in mi.tracks if t.track_type == "Audio"],
         "subtitle_languages": [t.language for t in mi.tracks if t.track_type == "Text"],
         "general_title": getattr(general, "title", None) if general is not None else None,
-        # note (template C411 perso avec
-        # {{CONTAINER}}/{{HDR}}) : conteneur derive de l'EXTENSION du
+        # Template C411 perso avec
+        # {{CONTAINER}}/{{HDR}} : conteneur derive de l'EXTENSION du
         # fichier (fiable, jamais ambigu -- contrairement au champ
         # MediaInfo General.format, qui donne un nom long type
         # "Matroska"). `hdr_format` : best-effort, `None` si absent
@@ -150,7 +149,7 @@ def extract_video_metadata(source: Path) -> dict[str, Any]:
             }
             for t in mi.tracks if t.track_type == "Audio"
         ],
-        # Retour reel de moderation C411 (2026-09-12, pack Lucifer S05) :
+        # Exigence de moderation C411 :
         # "0/3 pistes conformes" -- le tableau BBCode genere ne montrait ni
         # le format de piste (SRT/ASS/PGS/Timed Text/...) ni un "Forced"
         # fiable. Le champ structurel MediaInfo `Forced` s'est revele NON

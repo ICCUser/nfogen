@@ -1,7 +1,7 @@
 """Tests de `rules.source_marker_warnings` (AUTOMATION.md) : avertit quand
 une source (ex. BluRay) a un debit reel sous le seuil attendu par le
 tracker pour cette source, sans le marqueur de qualite correspondant deja
-present dans le nom (ex. 'HDLight') -- incident reel, upload C411 refuse
+present dans le nom (ex. 'HDLight') upload C411 refuse
 ('le debit video est inferieur au seuil ... ajoute HDLight'). Jamais
 bloquant, silencieux des que l'info necessaire manque."""
 from __future__ import annotations

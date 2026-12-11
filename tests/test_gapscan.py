@@ -168,7 +168,7 @@ def test_scan_movie_falls_back_to_title_query_without_external_ids():
 
 
 def test_scan_movie_falls_back_to_title_even_when_id_search_finds_nothing():
-    """Incident reel (note, 'Joker') : torznab:attr imdbid/
+    """Torznab:attr imdbid/
     tmdbid ne sont PAS systematiquement presents sur les releases C411 (cf.
     GAPSCAN.md) -- une recherche par ID peut donc echouer alors que le
     titre existe bel et bien sur le tracker. Le repli par titre doit avoir
@@ -226,7 +226,7 @@ def test_scan_movie_flags_freeleech_alternative():
 
 
 def test_scan_movie_returns_error_status_when_c411_lookup_fails():
-    """Incident reel (2026-08-25, 429/520 C411) : une erreur cote C411 pour
+    """Une erreur cote C411 pour
     UN titre ne doit pas empecher de savoir au moins ce qu'on sait deja
     localement (qualite/langue), et surtout pas planter tout le scan --
     voir test_run_gapscan_continues_after_a_single_item_failure."""
@@ -297,7 +297,7 @@ def test_scan_movie_applies_the_configured_path_mapping(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# Mode incremental (`previous=`) : note du 2026-08-26, "je vais
+# Mode incremental (`previous=`) : "je vais
 # pas tout rescanner a chaque fois" -- un titre deja COVERED au scan
 # precedent, dont la qualite locale n'a pas change depuis, doit etre repris
 # tel quel sans reinterroger C411.
@@ -413,7 +413,7 @@ def test_scan_movie_missing_checked_at_is_treated_as_stale():
 # Titres alternatifs (VF) : C411 est un tracker francophone, un titre
 # original en anglais peut y etre liste sous son titre de sortie/diffusion
 # FR (ex. "Wild Card" -> "Joker", "White Collar" -> "FBI, duo tres special")
-# -- note. Sonarr/Radarr connaissent en general
+#. Sonarr/Radarr connaissent en general
 # ces titres alternatifs (`alternateTitles`).
 # --------------------------------------------------------------------------- #
 def test_scan_movie_falls_back_to_alternate_titles_when_primary_title_finds_nothing():
@@ -552,7 +552,7 @@ def test_scan_series_season_reports_when_any_episode_path_is_missing(tmp_path):
 
 
 def test_scan_series_season_falls_back_to_alternate_titles_when_primary_title_finds_nothing():
-    """Incident reel : "White Collar" est diffuse en France sous le titre
+    """"White Collar" est diffuse en France sous le titre
     "FBI, duo tres special"."""
     c411 = FakeC411(
         tv_results=[],  # ID + titre original ("White Collar") : rien
@@ -721,7 +721,7 @@ def test_run_gapscan_only_series_skips_movies():
 
 
 def test_run_gapscan_only_movies_preserves_previously_scanned_series():
-    """Incident reel signale par l'utilisateur (2026-08-28) : un scan
+    """Un scan
     'Films seulement' effacait les series deja scannees precedemment au
     lieu de les laisser intactes -- `only` restreint ce qui est REINTERROGE,
     jamais ce qui est CONSERVE du dernier scan."""
@@ -803,7 +803,7 @@ def test_run_gapscan_selection_restricts_c411_calls_to_selected_item():
 
 
 def test_run_gapscan_selection_always_requeries_selected_item_even_if_previously_covered():
-    """Bug reel signale par l'utilisateur (2026-09-09) : un scan cible
+    """Bug reel : un scan cible
     (`selection`, ex. bouton "Verifier sur le tracker" apres une selection
     manuelle en Bibliotheque) doit TOUJOURS reinterroger C411 pour l'item
     selectionne -- jamais une reprise silencieuse via `_can_reuse` (reservee

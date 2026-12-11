@@ -1,8 +1,7 @@
 """Detection d'une correspondance EXACTE entre un fichier local
 (status GapStatus.COVERED) et UNE release C411 deja existante -- si
 trouvee, permet de recuperer/seeder ce torrent au lieu de re-uploader
-un fichier deja present a l'identique sur le tracker (retour
-utilisateur, 2026-09-09).
+un fichier deja present a l'identique sur le tracker.
 
 Portee volontairement limitee a ce qui est parsable depuis un nom de
 release TEXTE (resolution/source/codec video/langues, voir

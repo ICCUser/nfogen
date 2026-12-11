@@ -169,8 +169,7 @@ export interface GapscanResultsPage {
 
 export type GapscanState = "idle" | "running" | "done" | "error";
 
-/** Une ligne du journal en direct d'un scan (note,
- * 2026-09-06 : voir ce qu'un scan est en train de faire, pas seulement
+/** Une ligne du journal en direct d'un scan (voir ce qu'un scan est en train de faire, pas seulement
  * un compteur) -- ne se vide pas seul a la fin du scan, voir
  * clearGapscanLog(). */
 export interface GapscanLogEntry {
@@ -257,7 +256,7 @@ export interface LibraryItem {
   key: string;
   /** Statut du DERNIER scan connu (bulk ou cible) -- `null` si ce titre
    * n'a jamais ete verifie sur le tracker (fusion Bibliotheque/Scan,
-   * AUTOMATION.md sous-projet 8, note. Jamais
+   * AUTOMATION.md sous-projet 8). Jamais
    * rafraichi par un simple rechargement de la bibliotheque. */
   status: GapStatus | null;
   checked_at: number | null;
@@ -279,8 +278,8 @@ export interface LibraryItem {
    * codec/langues) -- permet de proposer un seed sans re-upload
    *. */
   seed_match: { guid: string; release_name: string } | null;
-  /** Taille en octets (deja connue cote Radarr/Sonarr) -- retour
-   * utilisateur, 2026-09-09 : colonne manquante pour comprendre certains
+  /** Taille en octets (deja connue cote Radarr/Sonarr) --
+   * colonne manquante pour comprendre certains
    * ecarts de temps de traitement entre fichiers. */
   size_bytes: number | null;
 }
@@ -303,7 +302,7 @@ export interface LibraryResultsPage {
   total: number;
   season_packs: SeasonPackSuggestion[];
   // Optionnels (pas juste `| null`) : les tests existants construisent des
-  // reponses mockees sans ces 3 champs -- note,
+  // reponses mockees sans ces 3 champs,
   // cache local de l'inventaire Bibliotheque (voir GAPSCAN.md).
   synced_at?: number | null;
   last_attempt_at?: number | null;

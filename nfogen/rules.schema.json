@@ -128,7 +128,7 @@
         },
         "hdr_aliases": {
           "type": "object",
-          "description": "Marqueur HDR/DV brut (nom de fichier ou hint issu du MediaInfo reel, ex. hdr_format) -> tag HDR officiel C411 (HDR10/HDR10PLUS/DV) -- audit de conformite C411, 2026-09-15, retour reel de moderation (rejet \"Madagascar 2\") : \"Les details video DV/HDR detectes dans le NFO/fichier doivent aussi etre presents dans le titre de release.\" Absent : aucun tag HDR n'est jamais insere dans le nom de release.",
+          "description": "Marqueur HDR/DV brut (nom de fichier ou hint issu du MediaInfo reel, ex. hdr_format) -> tag HDR officiel C411 (HDR10/HDR10PLUS/DV) -- audit de conformite C411, 2026-09-15, Exigence de moderation C411 : \"Les details video DV/HDR detectes dans le NFO/fichier doivent aussi etre presents dans le titre de release.\" Absent : aucun tag HDR n'est jamais insere dans le nom de release.",
           "additionalProperties": { "type": "string" }
         },
         "vod_platform_names": {
@@ -142,7 +142,7 @@
         },
         "web_video_codec_overrides": {
           "type": "object",
-          "description": "Remplace le codec video (deja normalise via video_codec_aliases) par la convention attendue par le tracker pour une source WEB (WEB/WEB.DSNP/WEB.NF/WEB.AMZN), distincte de la convention scene BluRay -- retour reel de moderation C411, 2026-09-10 : 'x265' refuse sur une source WEB, 'H265' attendu.",
+          "description": "Remplace le codec video (deja normalise via video_codec_aliases) par la convention attendue par le tracker pour une source WEB (WEB/WEB.DSNP/WEB.NF/WEB.AMZN), distincte de la convention scene BluRay -- 'x265' refuse sur une source WEB, 'H265' attendu.",
           "additionalProperties": { "type": "string" }
         },
         "pure_sources": {
@@ -161,12 +161,12 @@
         },
         "mediainfo_audio_formats": {
           "type": "object",
-          "description": "Format MediaInfo de la vraie piste audio (Format + Format_Commercial_IfAny) -> codec du titre. Retour reel de moderation C411, 2026-09-19 : codec/canaux du titre = meilleure piste audio FR du NFO.",
+          "description": "Format MediaInfo de la vraie piste audio (Format + Format_Commercial_IfAny) -> codec du titre. codec/canaux du titre = meilleure piste audio FR du NFO.",
           "additionalProperties": { "type": "string" }
         },
         "reencode_video_codec_overrides": {
           "type": "object",
-          "description": "Codec video (H264/H265) -> codec d'encodeur (x264/x265) pour un WEB reencode (Encoding settings presents) -- retour reel C411, 2026-09-19.",
+          "description": "Codec video (H264/H265) -> codec d'encodeur (x264/x265) pour un WEB reencode (Encoding settings presents).",
           "additionalProperties": { "type": "string" }
         },
         "lossless_audio_codecs": { "type": "array", "items": { "type": "string" } },

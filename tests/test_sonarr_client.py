@@ -142,7 +142,7 @@ def test_list_season_files_propagates_error_from_any_series():
 def test_list_season_files_exposes_tmdb_id():
     """Sonarr identifie une serie par TVDB, mais expose AUSSI un `tmdbId`
     (cross-reference qu'il maintient lui-meme) -- confirme en conditions
-    reelles le 2026-09-06 (note : la fiche Lucifer de son
+    reelles le 2026-09-06 (la fiche Lucifer de son
     Sonarr contient bien `"tmdbId": 63174` a cote de `"tvdbId": 295685`).
     Jamais lu jusqu'ici, a tort : permet la meme verification anti-doublon
     C411 (TMDB-only) que pour un film, voir gapscan.py:scan_series_season."""
@@ -168,7 +168,7 @@ def test_list_season_files_tmdb_id_none_when_absent():
 
 
 def test_season_zero_specials_are_excluded():
-    """Incident reel : 'Misfits S00' remontait dans les
+    """'Misfits S00' remontait dans les
     resultats GapScan. La saison 0 est la convention Sonarr pour les
     'Specials' (extras, bonus, hors-serie) -- pas une vraie saison
     diffusee, elle ne correspond a aucune convention de pack C411 standard
@@ -362,7 +362,7 @@ def test_get_series_details_degrades_gracefully_when_fields_absent():
 
 def test_get_series_details_parses_release_date_runtime_network_certification():
     """Champs confirmes disponibles en conditions reelles le 2026-09-06
-    (note, GET /api/v3/series/{id} reel) -- `firstAired`,
+    (GET /api/v3/series/{id} reel) -- `firstAired`,
     `runtime` (minutes), `network`, `certification`."""
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(

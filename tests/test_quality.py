@@ -43,7 +43,7 @@ def test_source_rank_treats_webdl_webrip_and_web_as_equivalent():
     (voir rules.json -> video -> name_proposal -> source_aliases) -- les
     distinguer ici comparerait a tort une release locale scene ('WEB-DL') a
     une release C411 ('WEB') comme si l'une valait mieux que l'autre.
-    Incident reel : Van Wilder 3 (2009) classe a tort "quality_gap" alors
+    Van Wilder 3 (2009) classe a tort "quality_gap" alors
     qu'une release C411 equivalente existait deja (2026-08-28)."""
     webdl = parse_release_name("Film.2020.MULTI.VFF.1080p.WEB-DL.AC3.5.1.x264-TEAM")
     web = parse_release_name("Film.2020.MULTI.VFF.1080p.WEB.AC3.5.1.x264-TEAM")

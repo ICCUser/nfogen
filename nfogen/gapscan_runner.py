@@ -6,8 +6,7 @@ du dernier scan termine conserves jusqu'au prochain.
 
 Persiste dans la base SQLite de nfogen (`gapscan_results_store.py`) : sans
 ca, un redemarrage du processus (ex. `scripts/update.sh`) faisait tout
-perdre, forcant a rescanner une bibliotheque entiere depuis zero -- retour
-utilisateur, 2026-08-26.
+perdre, forcant a rescanner une bibliotheque entiere depuis zero.
 Recharge au chargement du module (equivalent d'un demarrage de processus).
 
 Les clients (C411/Radarr/Sonarr) sont fournis DEJA CONSTRUITS par
@@ -104,8 +103,7 @@ def status() -> dict[str, Any]:
 
 def clear_log() -> None:
     """Vide le journal en direct SANS toucher au reste de l'etat (statut,
-    resultats...) -- bouton "Vider les logs" cote frontend (retour
-    utilisateur, 2026-09-06)."""
+    resultats...) -- bouton "Vider les logs" cote frontend."""
     with _lock:
         _progress.log = []
 
@@ -236,8 +234,8 @@ def start(
     dont la qualite locale n'a pas change -- evite de tout rescanner a
     chaque fois. `False` par defaut : scan
     complet, comportement historique. `max_age_seconds` : au-dela de cet
-    age, un COVERED est reverifie meme en mode incremental (retour
-    utilisateur, 2026-08-27 : C411 retire/ajoute des torrents assez
+    age, un COVERED est reverifie meme en mode incremental
+    (C411 retire/ajoute des torrents assez
     souvent) -- ignore si `incremental` est faux.
 
     `only` ("movies"/"series"/None) : ne scanne qu'une des deux
@@ -261,8 +259,8 @@ def start(
         # repris tels quels depuis le dernier scan connu (voir run_gapscan),
         # jamais disparaitre des resultats -- independant de `incremental`,
         # qui ne controle que la reutilisation (sans reinterroger C411) des
-        # items REELLEMENT scannes cette passe. Bug reel signale par
-        # l'utilisateur (2026-09-09) : un scan cible (`selection`, toujours
+        # items REELLEMENT scannes cette passe. Bug reel :
+        # un scan cible (`selection`, toujours
         # lance avec `incremental=False` cote frontend) effacait tout le
         # reste de la bibliotheque de `_results` jusqu'au prochain scan
         # complet.

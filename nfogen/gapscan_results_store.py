@@ -4,7 +4,7 @@ Sans ceci, `gapscan_runner.py` ne conserve les resultats qu'en memoire
 (comme `_SESSIONS`/`_LOGIN_ATTEMPTS` dans `api.py`) : un redemarrage du
 processus -- notamment `scripts/update.sh`, qui redemarre le service --
 faisait tout perdre, forcant a rescanner une bibliotheque entiere depuis
-zero. Incident/note reel (2026-08-26) : "a chaque MAJ je vais
+zero. "a chaque MAJ je vais
 devoir refaire un scan ? ... je vais pas tout rescanner c'est pas fou".
 
 Stocke dans la base SQLite unique de nfogen (nfogen/db.py) : table

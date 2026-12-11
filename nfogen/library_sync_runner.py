@@ -1,5 +1,4 @@
-"""Synchronisation en tache de fond de l'inventaire Bibliotheque (voir
-docs/superpowers/specs/2026-09-12-library-inventory-cache-design.md) :
+"""Synchronisation en tache de fond de l'inventaire Bibliotheque :
 recalcule gapscan_library.list_library() et persiste le resultat via
 library_inventory_store, pour que GET /gapscan/library (nfogen/api.py)
 n'ait plus jamais a interroger Radarr/Sonarr en fonctionnement normal.

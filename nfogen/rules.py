@@ -287,9 +287,8 @@ def source_marker_warnings(
 ) -> list[str]:
     """Avertit quand une source (ex. BluRay) a un debit reel sous le seuil
     attendu par le tracker pour cette source, sans le marqueur de qualite
-    correspondant deja present dans le nom (ex. 'HDLight') -- incident reel
-    (2026-08-30) : upload C411 refuse ("le debit video est inferieur au
-    seuil ... ajoute HDLight"). Jamais bloquant, silencieux des que l'info
+    correspondant deja present dans le nom (ex. 'HDLight') -- un upload C411 a ete refuse
+    ("le debit video est inferieur au seuil ... ajoute HDLight"). Jamais bloquant, silencieux des que l'info
     necessaire manque (mieux vaut se taire que deviner)."""
     source_val = capture_values.get("source")
     if not source_val:

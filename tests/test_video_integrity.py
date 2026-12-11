@@ -88,8 +88,7 @@ def test_verify_video_file_passes_when_decode_is_clean(monkeypatch):
 
 
 def test_verify_video_file_only_maps_video_and_audio_streams(monkeypatch):
-    """Note reel (2026-09-13, pack Lucifer S03, vrais
-    fichiers .m4v/tx3g) : `-map 0` mappait AUSSI les pistes de
+    """`-map 0` mappait AUSSI les pistes de
     sous-titres -- certains codecs (tx3g) n'ont pas d'encodeur par defaut
     pour le format `null`, ffmpeg echouait immediatement sans decoder une
     seule frame ("Automatic encoder selection failed [...] Default

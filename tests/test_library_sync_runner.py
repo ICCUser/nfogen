@@ -1,6 +1,5 @@
 """Tests de nfogen.library_sync_runner (synchronisation en tache de fond
-de l'inventaire Bibliotheque -- voir docs/superpowers/specs/
-2026-09-12-library-inventory-cache-design.md)."""
+de l'inventaire Bibliotheque)."""
 from __future__ import annotations
 
 import threading

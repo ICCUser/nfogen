@@ -105,7 +105,7 @@ def test_france_and_quebec_language_hint_maps_to_multi_vf2():
 
 
 def test_quebec_and_english_language_hint_maps_to_multi_vfq():
-    # Cas reel confirme par l'utilisateur (2026-09-13) : une seule piste FR
+    # Cas reel confirme : une seule piste FR
     # (Quebec) + une piste EN -> MULTI.VFQ, distinct de MULTI.VF2 (qui exige
     # VFF+VFQ ensemble).
     filenames = ["Movie.2020.1080p.WEB.[FRQ+EN].x264-TEAM.mkv"]
@@ -233,8 +233,7 @@ def test_title_hint_fills_gaps_left_by_generic_filename():
 
 
 def test_title_hint_takes_priority_over_filename_when_both_present():
-    """Retour reel de moderation (2026-09-13, pack Lucifer S03 ; etendu
-    2026-09-15, "Madagascar 2") : le champ `Title` embarque dans un
+    """Exigence de moderation C411 : le champ `Title` embarque dans un
     fichier peut porter le nom de la release ORIGINALE avant un
     reencodage/remux -- une valeur perimee/mensongere, jamais fiable a
     100% contrairement au nom de fichier REEL, pour AUCUN champ
@@ -271,7 +270,7 @@ def test_hint_never_overrides_a_codec_detected_in_the_filename():
 
 
 def test_web_source_lowercase_h265_becomes_uppercase_h265():
-    """Retour reel de moderation C411 (2026-09-15, "Madagascar 2") : le
+    """Exigence de moderation C411 : le
     fichier source utilisait deja la notation "h265" (style H264/H265,
     pas "x265" style encodeur) -- `web_video_codec_overrides` ne mappait
     QUE "x264"/"x265" (formes normalisees quand le nom de fichier utilise
@@ -290,7 +289,7 @@ def test_web_source_lowercase_h265_becomes_uppercase_h265():
 
 def test_hint_never_overrides_the_source_detected_in_the_filename():
     """Meme classe de bug que le codec (voir test ci-dessus), etendue au
-    23e-16 apres un retour reel de moderation (2026-09-15, "Madagascar 2") :
+    23e-16 apres un rejet de moderation C411 ("Madagascar 2") :
     le nom de fichier REEL dit ".WEB.", mais le tag Title embarque (release
     originale, avant remux par la team UHD) dit encore "...2160p.BluRay...".
     Sans ce fix, le nom genere annoncerait a tort une source BluRay pour un
@@ -302,8 +301,8 @@ def test_hint_never_overrides_the_source_detected_in_the_filename():
 
 
 def test_hint_never_overrides_the_audio_codec_detected_in_the_filename():
-    """Meme classe de bug, etendue a l'audio -- retour reel (2026-09-15,
-    "Madagascar 2") : nom de fichier REEL ".AC3.5.1.", tag Title embarque
+    """Meme classe de bug, etendue a l'audio (exigence de moderation
+    C411) : nom de fichier REEL ".AC3.5.1.", tag Title embarque
     encore "...TrueHD.AC3-OldTeam" (mention TrueHD de la release
     d'origine). Sans ce fix, le nom genere annoncerait a tort TRUEHD pour
     un fichier dont la piste audio reelle est AC3."""
@@ -430,9 +429,7 @@ def test_title_override_strips_apostrophes():
 
 
 def test_title_override_converts_parentheses_to_dot_separators():
-    """Retour reel de moderation C411 (2026-09-15, rejets "Rent A Man" et
-    "Madagascar 2" point 2 -- "il ne faut pas de caracteres speciaux dans
-    le titre... il faut les remplacer par des '.'") : contrairement a la
+    """Exigence de moderation C411 : contrairement a la
     ponctuation "naturelle" (virgule/apostrophe, retiree entierement),
     une parenthese a l'interieur d'un mot doit devenir un SEPARATEUR de
     mot (point), pas rester telle quelle ("Tou(T)S", caractere non
@@ -458,7 +455,7 @@ def test_title_override_applies_uniformly_to_a_whole_pack():
 
 
 def test_title_override_transliterates_accents_instead_of_dropping_them():
-    """Incident reel signale par l'utilisateur (2026-08-28) : les caracteres
+    """Les caracteres
     accentues etaient SUPPRIMES (encode ascii/ignore) au lieu d'etre
     translitteres -- "Celibataires... ou Presque" devenait "Clibataires.ou.Presque"
     (le "e" disparaissait completement)."""
@@ -547,7 +544,7 @@ def test_propose_season_pack_name_none_when_template_not_configured():
 
 
 # --------------------------------------------------------------------------- #
-# web_video_codec_overrides (retour reel de moderation C411, 2026-09-10 --
+# web_video_codec_overrides (exigence de moderation C411 --
 # pack Lucifer S05) : "Une source WEB ne peut pas avoir ce CodecVideo [x265]
 # [...] Remplace [X265] par [H265] dans le titre." Opt-in : sans cette cle
 # dans la config du profil, aucun changement de comportement (voir CONFIG
@@ -600,7 +597,7 @@ def test_real_c411_profile_web_source_uses_h265_not_x265():
 
 
 def test_hdr_detected_from_filename_appears_after_source():
-    """Retour reel de moderation C411 (2026-09-15, rejet "Madagascar 2") :
+    """Exigence de moderation C411 :
     "Les details video DV/HDR detectes dans le NFO/fichier doivent aussi
     etre presents dans le titre de release [...] HDR10 Detectes dans NFO/
     fichier: HDR10 Presents dans le titre: (aucun)". Position officielle :

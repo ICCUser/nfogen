@@ -1,6 +1,5 @@
 """Tests de nfogen.tmdb_client (transport HTTP mocke, aucun reseau reel) --
-enrichissement best-effort du template d'upload (Pays/Createur(s)/Note),
-voir docs/superpowers/specs/2026-09-07-template-charte-tmdb-design.md."""
+enrichissement best-effort du template d'upload (Pays/Createur(s)/Note)."""
 from __future__ import annotations
 
 import httpx
@@ -87,7 +86,7 @@ def test_requires_api_key():
 
 
 def test_get_movie_extra_fetches_french_overview_separately():
-    """Retour reel de moderation C411 (2026-09-13) : "Le synopsis est en
+    """"Le synopsis est en
     anglais" -- Radarr/Sonarr renvoient l'overview dans la langue de LEUR
     propre config metadata (souvent l'anglais par defaut), jamais controle
     par nfogen. TMDB, lui, sait renvoyer une version localisee via le
@@ -110,7 +109,7 @@ def test_get_movie_extra_fetches_french_overview_separately():
 
 
 def test_get_movie_extra_uses_the_language_argument_when_given():
-    """"il faudrait pouvoir choisir la
+    """"Il faudrait pouvoir choisir la
     langue du tracker afin de recuperer les info TMDB [...] en FR, EN
     etc." -- voir tracker_profile.tmdb_language(), qui alimente ce
     parametre depuis rules.json (fr-FR n'est qu'un defaut, pas fige)."""

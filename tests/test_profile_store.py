@@ -38,7 +38,7 @@ def _profiles_dir(tmp_path, monkeypatch):
 
 
 def test_season_pack_config_is_valid_in_schema():
-    """convention de nommage SxxSyy/
+    """Convention de nommage SxxSyy/
     INTEGRALE pour les packs multi-saisons, declarative dans rules.json --
     voir gapscan_library.detect_season_packs / name_proposal.propose_season_pack_name."""
     rules = {

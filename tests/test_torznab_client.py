@@ -163,7 +163,7 @@ def test_error_message_never_contains_the_api_key():
 
 
 # --------------------------------------------------------------------------- #
-# 429 Too Many Requests : incident reel en test manuel (l'intervalle par
+# 429 Too Many Requests : constate en test manuel (l'intervalle par
 # defaut etait trop agressif) -- un seul reessai apres Retry-After plutot
 # que d'abandonner immediatement.
 # --------------------------------------------------------------------------- #
@@ -203,7 +203,7 @@ def test_gives_up_after_a_second_429():
 
 
 def test_retries_once_after_a_5xx_then_succeeds():
-    """Bug reel signale par l'utilisateur (2026-09-09) : des titres
+    """Bug reel : des titres
     marques 'erreur c411' se re-verifiaient sans probleme juste apres --
     symptome d'une erreur serveur transitoire (5xx) sans aucun reessai,
     contrairement au 429 deja gere."""

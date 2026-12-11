@@ -1,6 +1,5 @@
 r"""Tests de `rules.captures()` sur le groupe nomme "language" (AUTOMATION.md,
-sous-projet 5) : incident reel (moderation C411, 2026-09-10 -- pack Lucifer
-S05) : le parametre "Langue" envoye a l'upload etait "Francais (VFF/
+sous-projet 5) : le parametre "Langue" envoye a l'upload etait "Francais (VFF/
 TrueFrench)" au lieu de "Multi (Francais inclus)" pour une release MULTI --
 la regex du token "language" excluait le prefixe "MULTI." du groupe capture
 (non-capturing group `(?:MULTI\.)?`), donc `capture_values["language"]`

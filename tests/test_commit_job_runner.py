@@ -211,7 +211,7 @@ def test_start_records_history_on_done(monkeypatch, tmp_path):
 def test_start_relays_identifiers_to_commit_upload(monkeypatch, tmp_path):
     """Necessaire pour que commit_upload() puisse decider si un fichier de
     mise en scene deja present est un dechet regenerable ou un titre deja
-    traite (incident reel, 2026-09-06 : '[Errno 17] File exists')."""
+    traite ('[Errno 17] File exists')."""
     _stub_resolve_staging_config(monkeypatch)
     captured: dict = {}
 

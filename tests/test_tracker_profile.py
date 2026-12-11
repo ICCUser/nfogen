@@ -74,7 +74,7 @@ def test_min_request_interval_seconds_zero_when_undeclared():
 
 
 def test_tmdb_language_defaults_to_fr_fr_when_undeclared():
-    """"il faudrait pouvoir choisir la
+    """"Il faudrait pouvoir choisir la
     langue du tracker afin de recuperer les info TMDB [...] en FR, EN
     etc." -- fr-FR reste le repli par defaut (comportement historique de
     nfogen avant que ce reglage existe)."""
@@ -164,7 +164,7 @@ def test_c411_audio_language_codes_match_upload_prep_history():
         # chaine exacte pour `t.language` sur une piste VFQ. Les autres
         # variantes minuscules restent des replis DEFENSIFS NON testes sur
         # un fichier reel (jamais rencontres, a ajuster/retirer si un futur
-        # note montre une valeur differente).
+        # fichier reel montre une valeur differente).
         "french (ca)": "FRQ",
         "fr-ca": "FRQ", "fre-ca": "FRQ", "fra-ca": "FRQ",
         "french (canada)": "FRQ",

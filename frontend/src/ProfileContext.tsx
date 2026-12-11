@@ -6,8 +6,8 @@ const STORAGE_KEY = "nfogen.activeProfile";
 
 /** Etat du "profil actif" partage par toute l'application (entete de
  * App.tsx, page GapScan, page Generer) : "je charge un profil, il
- * definit les regles, le reste de l'appli marche pareil" (retour
- * utilisateur, 2026-08-29) -- un seul selecteur global, pas un par page.
+ * definit les regles, le reste de l'appli marche pareil"
+ * -- un seul selecteur global, pas un par page.
  * Persiste le dernier choix (localStorage) pour ne pas le reperdre a
  * chaque rechargement ; non bloquant si le stockage est indisponible
  * (navigation privee...). */

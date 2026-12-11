@@ -71,8 +71,8 @@ def build_torrent(
     tests d'annulation deterministes, sans effet sur le comportement de
     production par defaut.
 
-    `overwrite` (AUTOMATION.md, sous-projet 8 -- incident reel, 2026-09-06 :
-    refaire "Confirmer" pour un titre deja mis en scene faisait planter la
+    `overwrite` (AUTOMATION.md, sous-projet 8 -- refaire "Confirmer" pour un
+    titre deja mis en scene faisait planter la
     generation du .torrent avec un message brut et incomprehensible) :
     `False` par defaut, comme `file_staging.stage_file` -- torf refuse
     nativement d'ecraser un `.torrent` deja present (`torf.WriteError`,

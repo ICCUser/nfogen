@@ -78,8 +78,7 @@ def test_extract_video_metadata_subtitle_not_forced_defaults_false(monkeypatch):
 
 
 def test_extract_video_metadata_subtitle_forced_flag_unreliable_falls_back_to_title(monkeypatch):
-    """Retour reel de moderation C411, 2026-09-12 (pack Lucifer S05,
-    fichiers HandBrake) : le flag structurel MediaInfo `Forced` valait
+    """Exigence de moderation C411 : le flag structurel MediaInfo `Forced` valait
     `No` alors que le `Title` de la piste disait explicitement "French
     (Forced)" -- `title` doit rester capture tel quel (best-effort,
     aucune classification faite ici : voir upload_prep._classify_subtitle_type,
@@ -104,7 +103,7 @@ def test_extract_video_metadata_no_audio_or_subtitle_tracks(monkeypatch):
 
 
 def test_extract_video_metadata_returns_container_from_file_extension(monkeypatch):
-    """template C411 perso avec
+    """Template C411 perso avec
     `{{CONTAINER}}` : le conteneur vient de l'EXTENSION du fichier mis en
     scene (fiable a 100%, jamais ambigu contrairement au champ MediaInfo
     General.format qui donne un nom long type "Matroska")."""

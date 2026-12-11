@@ -1,10 +1,9 @@
 """Client pour l'API TMDB (v3 ; cle v3 en parametre `api_key`, jeton de
 lecture v4 en en-tete `Authorization: Bearer`, voir `auth_for`), lecture
 seule -- complete Radarr/Sonarr pour les champs absents des deux API
-(confirme par des dumps reels, voir docs/superpowers/specs/
-2026-09-07-template-charte-tmdb-design.md) : pays de production,
+(confirme par des dumps reels) : pays de production,
 createur(s) (series), note TMDB, et un synopsis DANS LA LANGUE DU
-TRACKER (retour reel de moderation C411, 2026-09-13 : "le synopsis est
+TRACKER ("le synopsis est
 en anglais" -- l'overview de upload_prep.py vient de Radarr/Sonarr, dans
 la langue de LEUR propre config metadata, jamais controlee par nfogen ;
 TMDB, lui, sait renvoyer une version localisee via `language=...`, code

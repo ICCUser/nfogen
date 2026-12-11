@@ -14,7 +14,7 @@ utilises par commit_job_runner.py pour suivre/annuler une mise en scene
 en tache de fond. Le chemin hardlink est instantane (un seul appel
 on_progress) ; seul le repli copie est effectivement decoupe en blocs.
 
-`manifest_dir` (note reel, 2026-09-12 : source sur un NAS
+`manifest_dir` (source sur un NAS
 distant relie en WireGuard site-to-site -- montage reseau, donc TOUJOURS
 en repli copie complete, jamais de hardlink direct possible avec la
 source) : un simple renommage cosmetique du fichier de mise en scene
@@ -82,7 +82,7 @@ def _sizes_match(source_path: str, target_path: str) -> bool:
     """Verification RAPIDE (taille seule, pas de hash) qu'une cible deja
     presente correspond probablement deja a la source -- evite un
     hardlink/une copie inutile d'un fichier deja entierement mis en scene
-    par un essai precedent. Incident reel (2026-09-06) : source et dossier
+    par un essai precedent. source et dossier
     de mise en scene sur des montages differents (hardlink impossible,
     repli copie complete) -- un pack de plusieurs Go deja correctement
     copie se faisait integralement re-copier a chaque nouvelle tentative
@@ -197,7 +197,7 @@ def stage_file(
     considere deja en place, RIEN N'EST REFAIT (ni hardlink ni copie) --
     voir `_sizes_match`. Sinon (taille differente, dechet partiel/corrompu
     d'un essai precedent) : `FileExistsError` par defaut (deja ce que
-    `os.link` leve nativement pour EEXIST -- incident reel, 2026-09-06,
+    `os.link` leve nativement pour EEXIST,
     "[Errno 17] File exists"). `overwrite=True` (AUTOMATION.md, sous-projet
     8 -- decide par l'appelant selon l'historique "deja traite") : supprime
     alors la cible avant de refaire le hardlink/la copie, TOUJOURS depuis

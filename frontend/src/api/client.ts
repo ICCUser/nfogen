@@ -342,8 +342,8 @@ export function gapscanRun(
 /** GET /gapscan/library : inventaire local Radarr/Sonarr, ZERO appel
  * tracker (AUTOMATION.md, sous-projet 8) -- rechargement quasi instantane,
  * contrairement a gapscanRun(). Reprend le statut du DERNIER scan connu
- * (bulk ou cible) pour chaque item -- fusion Bibliotheque/Scan, retour
- * utilisateur 2026-09-06 ("ca fait doublon"). `status`/`trackerGenre` :
+ * (bulk ou cible) pour chaque item -- fusion Bibliotheque/Scan
+ * ("ca fait doublon"). `status`/`trackerGenre` :
  * bases sur ce dernier scan connu, `"not_verified"` pour `status` cible
  * les items jamais scannes. `genre` reste la classification Radarr/Sonarr
  * (texte libre) -- distincte de `trackerGenre` (categorie C411). */
@@ -405,8 +405,7 @@ export function addToSeedQueue(key: string, file: File): Promise<{ status: strin
 }
 
 /** GET /gapscan/seed-status : ce qui est actuellement en seed sur
- * qBittorrent (lecture seule, aucune action possible depuis nfogen --
- * note. */
+ * qBittorrent (lecture seule, aucune action possible depuis nfogen). */
 export function seedStatus(): Promise<SeedingTorrent[]> {
   return request<SeedingTorrent[]>("/gapscan/seed-status");
 }
@@ -416,8 +415,7 @@ export function gapscanStatus(): Promise<GapscanStatus> {
 }
 
 /** POST /gapscan/status/clear-log : vide le journal en direct du scan
- * (bouton "Vider les logs") sans toucher au reste de l'etat -- retour
- * utilisateur, 2026-09-06. */
+ * (bouton "Vider les logs") sans toucher au reste de l'etat. */
 export function clearGapscanLog(): Promise<{ status: string }> {
   return request<{ status: string }>("/gapscan/status/clear-log", { method: "POST" });
 }

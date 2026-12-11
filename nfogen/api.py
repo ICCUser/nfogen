@@ -978,7 +978,7 @@ def gapscan_status() -> dict[str, Any]:
 @app.post("/gapscan/status/clear-log", dependencies=[Depends(require_token)])
 def gapscan_clear_log() -> dict[str, str]:
     """Vide le journal en direct du scan (bouton "Vider les logs" cote
-    frontend, ne touche a rien d'autre
+    frontend) -- ne touche a rien d'autre
     (statut, resultats)."""
     _require_gapscan_available()
     gapscan_runner.clear_log()
@@ -1081,11 +1081,11 @@ def gapscan_library_endpoint(
     sans added_at connu). `processed` : filtre sur already_processed.
     `sort` : colonne de tri (`title`/`media_type`/`status`/`team`/
     `quality`/`added_at`/`size_bytes`, voir gapscan_library.sort_library_items)
-    -- applique sur la liste deja filtree, AVANT pagination (retour
-    utilisateur, 2026-09-09 : le tri doit porter sur toute la bibliotheque,
+    -- applique sur la liste deja filtree, AVANT pagination
+    (le tri doit porter sur toute la bibliotheque,
     pas seulement la page affichee). `order` : `"asc"` (defaut) ou
     `"desc"`. `profile` : quel profil de tracker pour classer
-    `tracker_genre` (fusion Bibliotheque/Scan, les deux pages faisaient doublon)."""
+    `tracker_genre` (fusion Bibliotheque/Scan : les deux pages faisaient doublon)."""
     _require_gapscan_available()
     cached = library_inventory_store.load()
     if cached is not None:
