@@ -1212,7 +1212,12 @@ def _apply_slots(items: list[Any], results: list[Any], profile: str) -> list[Any
             continue
         quality = item.local_quality
         if not quality.source and item.arr_quality:
-            quality = parse_release_name(item.arr_quality)
+            # La qualite *arr ("Bluray-1080p") ne dit rien des langues : on
+            # garde celles deja connues du fichier local.
+            arr = parse_release_name(item.arr_quality)
+            quality = replace(
+                arr, languages=quality.languages or arr.languages, multi=quality.multi or arr.multi,
+            )
         item_facts = next((facts[p] for p in paths if facts.get(p)), None)
         size = item.size_bytes if item.media_type == "movie" else None
         verdict = slots.verdict_for(quality, item_facts, result.c411_matches, rules, size)

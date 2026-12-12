@@ -3897,6 +3897,18 @@ def test_library_slot_quality_falls_back_to_arr(reload_api, monkeypatch):
     assert client.get("/gapscan/library").json()["items"][0]["status"] == "slot_free"
 
 
+def test_library_slot_arr_fallback_keeps_local_languages(reload_api, monkeypatch):
+    from dataclasses import replace
+
+    _conf_store("/m/g.mkv", _conf_facts(4_000_000))
+    item, result = _slot_case("x", [("F.2020.VO.1080p.BluRay.EAC3.5.1.x265-X", None)],
+                              paths=("/m/g.mkv",), arr_quality="Bluray-1080p")
+    item = replace(item, local_quality=replace(item.local_quality, languages=["VFF", "VO"]))
+    _, client = _slot_client(reload_api, monkeypatch, [(item, result)])
+    got = client.get("/gapscan/library").json()["items"][0]
+    assert got["status"] == "beats_occupant", got["slot_reason"]
+
+
 def test_library_error_and_unscanned_unchanged(reload_api, monkeypatch):
     from nfogen.gapscan import GapStatus
 
