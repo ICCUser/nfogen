@@ -60,7 +60,8 @@ def extract_video_text(source: Path, *, full: bool = False) -> str:
         raise FileNotFoundError(f"Fichier introuvable : {source}")
     # Analyse RAPIDE d'abord (parse_speed=0.5, defaut pymediainfo) : verifie
     # si le debit de la piste video est deja isole avant d'escalader vers
-    # une analyse COMPLETE (parse_speed=1.0). # un fichier CRF (HandBrake) a plusieurs pistes audio n'a pas de
+    # une analyse COMPLETE (parse_speed=1.0). Un fichier CRF (HandBrake) a
+    # plusieurs pistes audio n'a pas de
     # "Bit rate" video en analyse partielle (MediaInfo n'arrive pas a
     # isoler la taille du flux video seul), meme si la valeur est
     # parfaitement calculable en scannant tout le fichier -- C411 rejette
