@@ -179,3 +179,15 @@ def test_repeated_library_verdicts_are_fast():
     for _ in range(1265):  # une bibliotheque entiere
         verdict_for(quality, None, matches, rules)
     assert time.perf_counter() - start < 0.5
+
+
+def test_dts_hd_ma_spellings_are_lossless():
+    for audio in ("DTS-HDMA", "DTS-HD.MA", "DTS-HD-MA", "DTSHDMA", "DTS.HD.MA"):
+        quality = parse_release_name(f"F.2012.MULTi.TRUEFRENCH.1080p.BluRay.{audio}.x264-FoX")
+        assert quality.audio_type_rank == 1, audio
+
+
+def test_lossless_x264_1080p_has_no_slot():
+    v = _eval("Chronicle.2012.MULTi.TRUEFRENCH.1080p.BluRay.DTS-HDMA.x264-FoX",
+              "Chronicle.2012.MULTI.VFF.1080p.BluRay.DTS.HD.MA.5.1.x264-FoX")
+    assert v.status == "no_slot"

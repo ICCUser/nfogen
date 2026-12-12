@@ -103,7 +103,7 @@ LANGUAGE_NAME_TO_GROUP: dict[str, str] = {
 # Type audio (lossless > lossy) -- section "Audio" de la politique C411.
 # Verifie les motifs lossless AVANT lossy : "DTS.HD.MA"/"DTSX" contiennent
 # "DTS", qui serait sinon detecte comme lossy (DTS core) en premier.
-_LOSSLESS_RE = re.compile(r"\b(TRUEHD|DTS[.\s]?HD[.\s]?MA|DTSX|LPCM)\b", re.IGNORECASE)
+_LOSSLESS_RE = re.compile(r"\b(TRUEHD|DTS[-.\s]?HD[-.\s]?MA|DTSX|LPCM)\b", re.IGNORECASE)
 _LOSSY_RE = re.compile(
     r"\b(AAC|OPUS|VORBIS|MP3|AC3|EAC3|DDP|DTS)\b", re.IGNORECASE
 )
