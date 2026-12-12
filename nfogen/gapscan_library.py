@@ -83,8 +83,9 @@ class LibraryItem:
     seed_match: Optional[dict[str, str]] = None
     # Taille en octets (RadarrMovieFile.size_bytes / SonarrSeasonFile.
     # size_bytes -- deja calculee pour _compute_seed_match, simplement
-    # jamais exposee ici jusqu'ici) -- # colonne manquante pour comprendre pourquoi un fichier plus petit
-    # peut pourtant prendre plus de temps a analyser (MediaInfo) qu'un
+    # jamais exposee ici jusqu'ici) -- colonne utile pour comprendre
+    # pourquoi un fichier plus petit peut prendre plus de temps a analyser
+    # (MediaInfo) qu'un
     # plus gros -- la taille seule n'explique pas tout, mais reste une
     # information utile a avoir sous les yeux.
     size_bytes: Optional[int] = None
