@@ -239,7 +239,7 @@ def _analyze_one(path: str, force: bool) -> None:
             from . import extract
 
             analyze = extract.analyze_file
-        entry = analyze(Path(path), force=force, background=True)
+        entry = analyze(Path(path), force=force, background=True, need_text=True)
         if entry is not None and entry.path != path:
             mediainfo_cache.adopt(entry.path, path)
     except Exception as exc:

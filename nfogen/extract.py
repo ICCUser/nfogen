@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -103,33 +104,49 @@ def _summary(meta: dict[str, Any], mi: Any) -> dict[str, Any]:
     }
 
 
-def _fresh_analysis(source: Path) -> mediainfo_cache.Entry:
+def _text_speed(scan_mode: str) -> float:
+    return 1.0 if scan_mode == "full" else 0.5
+
+
+def _fresh_analysis(source: Path, need_text: bool) -> mediainfo_cache.Entry:
     path = str(source)
     xml, mode = _choose_xml(path)
-    text = _parse_text(path, 1.0 if mode == "full" else 0.5, False)
+    text = _parse_text(path, _text_speed(mode), False) if need_text else None
     return mediainfo_cache.Entry(
         path=path, fingerprint=mediainfo_cache.Fingerprint(source.name, -1, -1),
         scan_mode=mode, xml=xml, text=text, analyzed_at=0.0, error=None, stale=False,
     )
 
 
-def analyze_file(source: Path, *, force: bool = False, background: bool = False) -> mediainfo_cache.Entry:
+def analyze_file(
+    source: Path, *, force: bool = False, background: bool = False, need_text: bool = False,
+) -> mediainfo_cache.Entry:
     """Analyse MediaInfo d'un fichier video, servie par le cache si le
     fichier n'a pas change (meme nom, taille et date), sinon refaite puis
     conservee. `force` ignore le cache. Une analyse de premier plan
     (`background=False`) met l'analyse de fond en attente le temps qu'elle
-    dure. Fichier inaccessible au `stat()` : analyse directe, sans cache."""
+    dure. Fichier inaccessible au `stat()` : analyse directe, sans cache.
+
+    `need_text` : produit aussi la sortie texte (.nfo). Sans lui, seule
+    l'analyse structuree est faite : l'apercu ne paie pas une deuxieme
+    lecture du fichier ; le texte est produit a la premiere demande, a la
+    meme vitesse que l'analyse retenue, puis conserve."""
     source = Path(source)
     path = str(source)
     fp = mediainfo_cache.fingerprint_of(source)
+    guard = contextlib.nullcontext() if background else mediainfo_cache.foreground()
     if fp is not None and not force:
         cached = mediainfo_cache.lookup(path, fp)
         if cached is not None:
-            return cached
-    guard = contextlib.nullcontext() if background else mediainfo_cache.foreground()
+            if cached.text is not None or not need_text:
+                return cached
+            with guard:
+                text = _parse_text(path, _text_speed(cached.scan_mode), False)
+            mediainfo_cache.set_text(cached.path, text)
+            return replace(cached, text=text)
     with guard:
         try:
-            entry = _fresh_analysis(source)
+            entry = _fresh_analysis(source, need_text)
         except Exception as exc:
             if fp is not None:
                 mediainfo_cache.mark_error(
@@ -160,7 +177,7 @@ def extract_video_text(source: Path, *, full: bool = False) -> str:
         xml, mode = _choose_xml(str(source))
         text = _parse_text(str(source), 1.0 if mode == "full" else 0.5, True)
     else:
-        text = analyze_file(source).text
+        text = analyze_file(source, need_text=True).text or ""
     return _reduce_complete_name(text, source)
 
 

@@ -78,10 +78,11 @@ def test_staged_copy_reuses_source_analysis(tmp_path, fake_mediainfo):
     staged = tmp_path / "staging" / mkv.name
     staged.parent.mkdir()
     shutil.copy2(mkv, staged)
-    n = len(fake.calls)
+    xml_before = len(fake.speeds("xml"))
     extract.extract_video_text(staged)
     extract.extract_video_metadata(staged)
-    assert len(fake.calls) == n
+    assert len(fake.speeds("xml")) == xml_before  # aucune nouvelle analyse
+    assert len(fake.speeds("text")) == 1  # .nfo produit une fois, a la demande
 
 
 def test_modified_file_is_reanalyzed(tmp_path, fake_mediainfo):
@@ -143,7 +144,6 @@ def test_escalation_is_kept_and_cached(tmp_path, fake_mediainfo):
     meta = extract.extract_video_metadata(mkv)
     assert meta["video_bit_rate"] == 8_000_000
     assert fake.speeds("xml") == [0.5, 1.0]
-    assert fake.speeds("text") == [1.0]
     entry = mediainfo_cache.lookup(str(mkv), mediainfo_cache.fingerprint_of(mkv))
     assert entry.scan_mode == "full"
 
@@ -242,3 +242,41 @@ def test_cached_output_identical_to_direct_analysis(tmp_path):
     staged.parent.mkdir()
     shutil.copy2(src, staged)
     assert extract.extract_video_text(staged) == direct_text
+
+
+def test_metadata_alone_does_not_produce_text(tmp_path, fake_mediainfo):
+    fake = fake_mediainfo(quick=_missing_bit_rate(), full=_complete())
+    mkv = _video(tmp_path)
+    extract.extract_video_metadata(mkv)
+    assert fake.speeds("xml") == [0.5, 1.0]
+    assert fake.speeds("text") == []  # une seule lecture complete, comme avant le cache
+
+
+def test_text_after_metadata_parses_text_only_once(tmp_path, fake_mediainfo):
+    fake = fake_mediainfo(quick=_missing_bit_rate(), full=_complete())
+    mkv = _video(tmp_path)
+    extract.extract_video_metadata(mkv)
+    extract.extract_video_text(mkv)
+    extract.extract_video_text(mkv)
+    assert fake.speeds("xml") == [0.5, 1.0]  # pas de nouvelle analyse XML
+    assert fake.speeds("text") == [1.0]  # meme vitesse que l'analyse retenue
+
+
+def test_staged_copy_text_completes_source_entry(tmp_path, fake_mediainfo):
+    fake = fake_mediainfo(quick=_complete())
+    mkv = _video(tmp_path)
+    extract.extract_video_metadata(mkv)
+    staged = tmp_path / "staging" / mkv.name
+    staged.parent.mkdir()
+    shutil.copy2(mkv, staged)
+    extract.extract_video_text(staged)
+    extract.extract_video_text(mkv)
+    assert fake.speeds("text") == [0.5]
+
+
+def test_background_analysis_includes_text(tmp_path, fake_mediainfo):
+    fake = fake_mediainfo(quick=_complete())
+    mkv = _video(tmp_path)
+    extract.analyze_file(mkv, background=True, need_text=True)
+    extract.extract_video_text(mkv)
+    assert fake.speeds("text") == [0.5]

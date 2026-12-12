@@ -51,7 +51,7 @@ class Entry:
     fingerprint: Fingerprint
     scan_mode: str
     xml: str
-    text: str
+    text: Optional[str]  # None : texte pas encore produit (voir set_text)
     analyzed_at: float
     error: Optional[str]
     stale: bool
@@ -110,7 +110,7 @@ def _entry(row: sqlite3.Row) -> Entry:
         fingerprint=Fingerprint(row["file_name"], row["size_bytes"], row["mtime_ns"]),
         scan_mode=row["scan_mode"] or "quick",
         xml=row["xml"] or "",
-        text=row["text"] or "",
+        text=row["text"],
         analyzed_at=row["analyzed_at"] or 0.0,
         error=row["error"],
         stale=bool(row["stale"]),
@@ -150,7 +150,9 @@ def _json(value: Any) -> Optional[str]:
     return None if value is None else json.dumps(value, ensure_ascii=False)
 
 
-def store(path: str, fp: Fingerprint, *, scan_mode: str, xml: str, text: str, summary: dict) -> None:
+def store(
+    path: str, fp: Fingerprint, *, scan_mode: str, xml: str, text: Optional[str], summary: dict,
+) -> None:
     now = time.time()
     with _write() as conn:
         if conn is None:
@@ -183,6 +185,15 @@ def store(path: str, fp: Fingerprint, *, scan_mode: str, xml: str, text: str, su
                 now, now,
             ),
         )
+
+
+def set_text(path: str, text: str) -> None:
+    """Complete une analyse existante avec sa sortie texte (produite plus
+    tard, a la premiere demande du .nfo)."""
+    with _write() as conn:
+        if conn is None:
+            return
+        conn.execute("UPDATE mediainfo_cache SET text = ? WHERE path = ?", (text, path))
 
 
 def mark_error(path: str, fp: Optional[Fingerprint], message: str) -> None:

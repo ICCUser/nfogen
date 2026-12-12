@@ -48,8 +48,9 @@ class _Recorder:
         self.calls: list[tuple[str, bool]] = []
         self.fail_on = fail_on
 
-    def __call__(self, path: Path, *, force: bool = False, background: bool = False):
+    def __call__(self, path: Path, *, force: bool = False, background: bool = False, need_text: bool = False):
         assert background is True
+        assert need_text is True  # l'analyse de fond prepare aussi le .nfo
         self.calls.append((Path(path).name, force))
         if Path(path).name in self.fail_on:
             raise RuntimeError("analyse impossible")
