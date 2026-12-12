@@ -53,8 +53,7 @@ from typing import Iterable, Optional
 # ici comparerait a tort une release locale scene ("WEB-DL") a une release
 # C411 ("WEB") comme si l'une valait mieux que l'autre, alors qu'elles
 # designent la meme chose. Van Wilder 3 (2009) classe a
-# tort "quality_gap" alors qu'une release C411 equivalente existait deja
-#.
+# tort "quality_gap" alors qu'une release C411 equivalente existait deja.
 SOURCE_RANK: dict[str, int] = {
     "REMUX": 0,
     "BLURAY": 1,

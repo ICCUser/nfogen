@@ -1124,8 +1124,7 @@ def gapscan_library_endpoint(
     items = gapscan_library.apply_scan_results(items, gapscan_runner.results(), profile)
 
     # Calcule sur le resultat COMPLET (avant filtre q/pagination) : sinon un
-    # filtre actif masquerait des saisons pourtant concernees par un pack
-    #.
+    # filtre actif masquerait des saisons pourtant concernees par un pack.
     season_packs = gapscan_library.detect_season_packs(items)
 
     if q:

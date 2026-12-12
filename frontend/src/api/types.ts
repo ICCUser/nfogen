@@ -275,8 +275,7 @@ export interface LibraryItem {
   team: string | null;
   /** Present uniquement si status == "covered" ET une SEULE release
    * C411 correspond exactement (taille + team + resolution/source/
-   * codec/langues) -- permet de proposer un seed sans re-upload
-   *. */
+   * codec/langues) -- permet de proposer un seed sans re-upload. */
   seed_match: { guid: string; release_name: string } | null;
   /** Taille en octets (deja connue cote Radarr/Sonarr) --
    * colonne manquante pour comprendre certains
