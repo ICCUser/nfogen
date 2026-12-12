@@ -101,6 +101,14 @@ class LibraryItem:
     mediainfo_state: Optional[str] = None
     mediainfo_done: int = 0
     mediainfo_total: int = 0
+    # Conformite aux regles techniques du profil (calculee a l'affichage
+    # depuis les faits MediaInfo en base, jamais persistee) : None |
+    # "conforme" | "non_conforme" | "partiel" | "inconnu", voir
+    # conformity.aggregate et api._apply_conformity.
+    conformity_state: Optional[str] = None
+    conformity_ok: int = 0
+    conformity_total: int = 0
+    conformity_reasons: list[str] = field(default_factory=list)
 
 
 @dataclass

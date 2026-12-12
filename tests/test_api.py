@@ -3577,6 +3577,86 @@ def test_library_never_stats_files(reload_api, monkeypatch):
     assert touched == []
 
 
+def _conf_store(path: str, facts):
+    from nfogen import mediainfo_cache
+    from nfogen.mediainfo_cache import Fingerprint
+
+    name = path.rsplit("/", 1)[-1]
+    mediainfo_cache.store(
+        path, Fingerprint(name, 1, 1), scan_mode="quick", xml="<x/>", text="T", summary={}, facts=facts,
+    )
+
+
+def _conf_facts(bit_rate: int) -> dict:
+    return {
+        "video_format": "HEVC", "width": 1920, "height": 1080, "video_bit_rate": bit_rate,
+        "encoder": "x265", "reencoded": True, "container": "MKV", "hdr_format": None, "dv_profile": None,
+        "audio": [{"language": "fr", "channels": 6, "codec": "E-AC-3"}], "subtitles": [],
+    }
+
+
+def _conf_items():
+    _conf_store("/m/ok.mkv", _conf_facts(4_000_000))
+    _conf_store("/m/low.mkv", _conf_facts(980_000))
+    _conf_store("/m/old.mkv", None)
+    return [_mi_item("ok", ["/m/ok.mkv"]), _mi_item("low", ["/m/low.mkv"]), _mi_item("old", ["/m/old.mkv"])]
+
+
+def test_library_conformity_states_and_reasons(reload_api):
+    _, client = _mi_client(reload_api, _conf_items() + [_mi_item("none", [])])
+    items = {i["key"]: i for i in client.get("/gapscan/library").json()["items"]}
+    assert items["ok"]["conformity_state"] == "conforme"
+    assert items["low"]["conformity_state"] == "non_conforme"
+    assert any("1 200 kb/s" in r for r in items["low"]["conformity_reasons"])
+    assert items["old"]["conformity_state"] == "inconnu"
+    assert items["none"]["conformity_state"] is None
+
+
+def test_library_conformity_filter(reload_api):
+    _, client = _mi_client(reload_api, _conf_items())
+
+    def keys(state):
+        resp = client.get("/gapscan/library", params={"conformity": state})
+        return [i["key"] for i in resp.json()["items"]]
+
+    assert keys("non_conforme") == ["low"]
+    assert keys("inconnu") == ["old"]
+    assert client.get("/gapscan/library", params={"conformity": "nope"}).status_code == 422
+
+
+def test_library_conformity_partial_season(reload_api):
+    _conf_store("/s/e1.mkv", _conf_facts(4_000_000))
+    _conf_store("/s/e2.mkv", None)
+    _, client = _mi_client(reload_api, [_mi_item("s", ["/s/e1.mkv", "/s/e2.mkv"], "series")])
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert (item["conformity_state"], item["conformity_ok"], item["conformity_total"]) == ("partiel", 1, 2)
+
+
+def test_library_conformity_unreadable_facts_are_unknown(reload_api):
+    _conf_store("/m/bad.mkv", {})
+    _, client = _mi_client(reload_api, [_mi_item("bad", ["/m/bad.mkv"])])
+    assert client.get("/gapscan/library").json()["items"][0]["conformity_state"] == "inconnu"
+
+
+def test_library_conformity_no_stat(reload_api, monkeypatch):
+    import os
+
+    _, client = _mi_client(reload_api, _conf_items())
+    real_stat = os.stat
+    touched: list[str] = []
+
+    def guarded_stat(path, *a, **k):
+        if str(path).replace("\\", "/").startswith("/m/"):
+            touched.append(str(path))
+        return real_stat(path, *a, **k)
+
+    monkeypatch.setattr(os, "stat", guarded_stat)
+    resp = client.get("/gapscan/library")
+    monkeypatch.setattr(os, "stat", real_stat)
+    assert resp.status_code == 200
+    assert touched == []
+
+
 def test_analyze_endpoint_queues_keys(reload_api, tmp_path):
     f = tmp_path / "a.mkv"
     f.write_bytes(b"x")

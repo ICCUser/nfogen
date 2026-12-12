@@ -48,7 +48,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, accounts, db, engine, profile_store, task_manager, tracker_pacer
+from . import __version__, accounts, conformity, db, engine, profile_store, task_manager, tracker_pacer
 from .accounts import AccountsError
 from .profile_store import ProfileStoreError
 from .tracker_pacer import TrackerBusy
@@ -1069,6 +1069,9 @@ def gapscan_library_endpoint(
     added_since_days: Optional[float] = Query(None),
     processed: Optional[bool] = Query(None),
     mediainfo: Optional[Literal["analyzed", "pending", "stale", "error"]] = Query(None),
+    conformity_state: Optional[Literal["conforme", "non_conforme", "partiel", "inconnu"]] = Query(
+        None, alias="conformity"
+    ),
     sort: Optional[str] = Query(None),
     order: str = Query("asc"),
     page: int = Query(1, ge=1),
@@ -1092,7 +1095,9 @@ def gapscan_library_endpoint(
     garde que les items ajoutes il y a moins de N jours (ignore les items
     sans added_at connu). `processed` : filtre sur already_processed.
     `mediainfo` : etat de l'analyse MediaInfo de l'item (voir
-    _apply_mediainfo_state ; aucun acces disque).
+    _apply_mediainfo_state ; aucun acces disque). `conformity` : verdict
+    des regles techniques du profil (voir _apply_conformity ; aucun acces
+    disque).
     `sort` : colonne de tri (`title`/`media_type`/`status`/`team`/
     `quality`/`added_at`/`size_bytes`, voir gapscan_library.sort_library_items)
     -- applique sur la liste deja filtree, AVANT pagination
@@ -1163,6 +1168,9 @@ def gapscan_library_endpoint(
     items = _apply_mediainfo_state(items)
     if mediainfo is not None:
         items = [i for i in items if i.mediainfo_state == mediainfo]
+    items = _apply_conformity(items, profile)
+    if conformity_state is not None:
+        items = [i for i in items if i.conformity_state == conformity_state]
 
     items = gapscan_library.sort_library_items(items, sort, order)
 
@@ -1201,6 +1209,34 @@ def _apply_mediainfo_state(items: list[Any]) -> list[Any]:
         else:
             state = "analyzed"
         out.append(replace(item, mediainfo_state=state, mediainfo_done=done, mediainfo_total=len(paths)))
+    return out
+
+
+def _apply_conformity(items: list[Any], profile: str) -> list[Any]:
+    """Verdict de conformite par item, a partir des faits MediaInfo en base
+    (une requete par lot, aucun `stat()`) : `None` sans fichier connu ou si
+    le profil ne declare pas de regles ; sinon voir conformity.aggregate. Un
+    fichier sans faits (pas encore analyse, ou analyse illisible) compte
+    comme pas encore verifie."""
+    rules = conformity.rules_for(profile)
+    if rules is None:
+        return items
+    paths_by_item = [mediainfo_scan_runner.item_paths(i) for i in items]
+    facts = mediainfo_cache.facts_for_paths(p for paths in paths_by_item for p in paths)
+    out = []
+    for item, paths in zip(items, paths_by_item):
+        if not paths:
+            out.append(item)
+            continue
+        verdicts = [
+            conformity.check_file(facts[p], item.local_quality, rules) if facts.get(p) else None
+            for p in paths
+        ]
+        title = conformity.aggregate(verdicts)
+        out.append(replace(
+            item, conformity_state=title.state, conformity_ok=title.ok, conformity_total=title.total,
+            conformity_reasons=title.reasons,
+        ))
     return out
 
 
