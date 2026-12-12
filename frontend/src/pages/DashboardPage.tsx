@@ -337,7 +337,7 @@ export default function DashboardPage() {
                 }
               />
               <Kpi
-                label="Manquants GapScan"
+                label="À uploader"
                 value={data.stats.gapscan_missing === null ? "—" : String(data.stats.gapscan_missing)}
                 hint={
                   data.stats.gapscan_saved_at !== null

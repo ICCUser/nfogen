@@ -5,7 +5,7 @@ import type {
   GapscanConfigWrite,
   GapscanResultsPage,
   GapscanStatus,
-  GapStatus,
+  LibraryStatus,
   GenerateResult,
   IntegrityJob,
   LibraryResultsPage,
@@ -356,7 +356,7 @@ export function libraryResults(
     mediaType?: "movie" | "series";
     genre?: string;
     trackerGenre?: "anime" | "documentaire";
-    status?: GapStatus | "not_verified";
+    status?: LibraryStatus | "not_verified";
     addedSinceDays?: number;
     processed?: boolean;
     mediainfo?: MediainfoState;

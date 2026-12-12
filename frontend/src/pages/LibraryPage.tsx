@@ -34,7 +34,8 @@ import type {
   GapscanConfig,
   GapscanConfigWrite,
   GapscanStatus,
-  GapStatus,
+  LibraryStatus,
+  SlotStatus,
   LibraryItem,
   MediainfoState,
   SeasonPackRequest,
@@ -48,9 +49,14 @@ import Button from "../components/Button";
 /** Libelles de statut : parametres par le nom du tracker actif
  * (`trackerName`, voir ProfileContext.displayName) au lieu d'un "C411"
  * en dur. `null` (jamais scanne) -> "Non verifie". */
-function statusLabel(status: GapStatus | null, trackerName: string): string {
+function statusLabel(status: LibraryStatus | null, trackerName: string): string {
   if (status === null) return "Non vérifié";
-  const labels: Record<GapStatus, string> = {
+  const labels: Record<LibraryStatus, string> = {
+    slot_free: "Slot libre",
+    beats_occupant: "Bat l'occupant",
+    coexist: "Coexistence possible",
+    beaten: "Battu",
+    no_slot: "Aucun slot",
     absent: `Absent de ${trackerName}`,
     quality_gap: "Qualité supérieure disponible",
     language_gap: `Langue manquante sur ${trackerName}`,
@@ -60,7 +66,12 @@ function statusLabel(status: GapStatus | null, trackerName: string): string {
   return labels[status];
 }
 
-const STATUS_BADGE_CLASS: Record<GapStatus, string> = {
+const STATUS_BADGE_CLASS: Record<LibraryStatus, string> = {
+  slot_free: "bg-good-bg text-good",
+  beats_occupant: "bg-info-bg text-info",
+  coexist: "bg-info-bg text-info",
+  beaten: "bg-surface-2 text-ink-faint",
+  no_slot: "bg-warn-bg text-warn",
   absent: "bg-info-bg text-info",
   quality_gap: "bg-warn-bg text-warn",
   language_gap: "bg-warn-bg text-warn",
@@ -224,13 +235,11 @@ function PaginationBar({
  * restreint a la selection). */
 export default function LibraryPage() {
   const { profile, displayName: trackerDisplayName } = useProfile();
-  const STATUS_FILTERS: { value: GapStatus | "not_verified" | ""; label: string }[] = [
+  const SLOT_FILTERS: SlotStatus[] = ["slot_free", "beats_occupant", "coexist", "beaten", "no_slot"];
+  const STATUS_FILTERS: { value: LibraryStatus | "not_verified" | ""; label: string }[] = [
     { value: "", label: "Tous les statuts" },
     { value: "not_verified", label: "Non vérifié" },
-    { value: "absent", label: statusLabel("absent", trackerDisplayName) },
-    { value: "quality_gap", label: statusLabel("quality_gap", trackerDisplayName) },
-    { value: "language_gap", label: statusLabel("language_gap", trackerDisplayName) },
-    { value: "covered", label: statusLabel("covered", trackerDisplayName) },
+    ...SLOT_FILTERS.map((value) => ({ value, label: statusLabel(value, trackerDisplayName) })),
     { value: "error", label: statusLabel("error", trackerDisplayName) },
   ];
 
@@ -262,7 +271,7 @@ export default function LibraryPage() {
   const [mediaType, setMediaType] = useState<"" | "movie" | "series">("");
   const [genre, setGenre] = useState("");
   const [trackerGenre, setTrackerGenre] = useState<"" | "anime" | "documentaire">("");
-  const [statusFilter, setStatusFilter] = useState<GapStatus | "not_verified" | "">("");
+  const [statusFilter, setStatusFilter] = useState<LibraryStatus | "not_verified" | "">("");
   const [addedSinceDays, setAddedSinceDays] = useState("");
   const [processed, setProcessed] = useState<"" | "true" | "false">("");
   const [mediainfoFilter, setMediainfoFilter] = useState<"" | MediainfoState>("");
@@ -935,7 +944,7 @@ export default function LibraryPage() {
               aria-label="Statut"
               className="mt-1 block w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink sm:w-48"
               value={statusFilter}
-              onChange={(e) => resetPageAnd(setStatusFilter)(e.target.value as GapStatus | "not_verified" | "")}
+              onChange={(e) => resetPageAnd(setStatusFilter)(e.target.value as LibraryStatus | "not_verified" | "")}
             >
               {STATUS_FILTERS.map((f) => (
                 <option key={f.value} value={f.value}>
@@ -1214,10 +1223,13 @@ export default function LibraryPage() {
                       className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${
                         item.status === null ? NOT_VERIFIED_BADGE_CLASS : STATUS_BADGE_CLASS[item.status]
                       }`}
-                      title={item.status === "error" ? item.error ?? undefined : undefined}
+                      title={(item.status === "error" ? item.error : item.slot_reason) ?? undefined}
                     >
                       {statusLabel(item.status, trackerDisplayName)}
                     </span>
+                    {item.slot_main && (item.status === "slot_free" || item.status === "beats_occupant") && (
+                      <span className="ml-1 rounded-full bg-good-bg px-2 py-0.5 text-xs text-good">Principal</span>
+                    )}
                     {item.has_freeleech_alternative && (
                       <span className="ml-1 rounded-full bg-good-bg px-2 py-0.5 text-xs text-good">FL</span>
                     )}

@@ -970,3 +970,72 @@ describe("LibraryPage", () => {
     });
   });
 });
+
+describe("LibraryPage, verdicts de slot", () => {
+  const FREE_ITEM: LibraryItem = {
+    ...MATRIX_ITEM, status: "slot_free", slot_code: "COMPAT-01", slot_main: true,
+    slot_reason: "COMPAT-01 (slot principal) · libre", slot_estimated: false,
+  };
+
+  it("affiche le verdict de slot et sa raison au survol", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({ items: [FREE_ITEM], total: 1, season_packs: [] });
+    renderPage();
+    await screen.findByText(/Matrix \(1999\)/);
+    const table = within(screen.getByRole("table"));
+    const badge = table.getByText("Slot libre");
+    expect(badge).toHaveAttribute("title", expect.stringContaining("COMPAT-01"));
+  });
+
+  it("signale un slot principal libre", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({ items: [FREE_ITEM], total: 1, season_packs: [] });
+    renderPage();
+    await screen.findByText(/Matrix \(1999\)/);
+    expect(within(screen.getByRole("table")).getByText("Principal")).toBeInTheDocument();
+  });
+
+  it("n'affiche pas Principal quand le verdict est Battu", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({
+      items: [{ ...FREE_ITEM, status: "beaten", slot_reason: "COMPAT-01 (slot principal) · battu par X" }],
+      total: 1, season_packs: [],
+    });
+    renderPage();
+    await screen.findByText(/Matrix \(1999\)/);
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("Battu")).toBeInTheDocument();
+    expect(table.queryByText("Principal")).not.toBeInTheDocument();
+  });
+
+  it("filtre par verdict de slot", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({ items: [], total: 0, season_packs: [] });
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(libraryResults).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: /^Filtres/ }));
+    await user.selectOptions(screen.getByLabelText("Statut"), "Bat l'occupant");
+    await waitFor(() => {
+      expect(vi.mocked(libraryResults)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: "beats_occupant", page: 1 }),
+      );
+    });
+  });
+
+  it("affiche un slot indéterminable comme Non vérifié, raison au survol", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({
+      items: [{ ...MATRIX_ITEM, status: null, slot_reason: "Slot indéterminable : codec inconnu" }],
+      total: 1, season_packs: [],
+    });
+    renderPage();
+    await screen.findByText(/Matrix \(1999\)/);
+    const badge = within(screen.getByRole("table")).getByText("Non vérifié");
+    expect(badge).toHaveAttribute("title", "Slot indéterminable : codec inconnu");
+  });
+
+  it("affiche le statut brut du scan sans verdict de slot", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({
+      items: [{ ...MATRIX_ITEM, status: "covered" }], total: 1, season_packs: [],
+    });
+    renderPage();
+    await screen.findByText(/Matrix \(1999\)/);
+    expect(within(screen.getByRole("table")).getByText("Déjà couvert")).toBeInTheDocument();
+  });
+});

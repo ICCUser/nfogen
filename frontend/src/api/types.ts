@@ -101,6 +101,10 @@ export class ApiError extends Error {
 // Python (dataclasses.asdict cote serveur, memes noms de champs).
 // --------------------------------------------------------------------------- //
 export type GapStatus = "absent" | "quality_gap" | "language_gap" | "covered" | "error";
+/** Verdict de slot du tracker (voir nfogen/slots.py), qui remplace le statut
+ * brut du scan dans la Bibliotheque quand le profil declare des slots. */
+export type SlotStatus = "slot_free" | "beats_occupant" | "coexist" | "beaten" | "no_slot";
+export type LibraryStatus = GapStatus | SlotStatus;
 
 export interface ReleaseQuality {
   raw: string;
@@ -258,7 +262,7 @@ export interface LibraryItem {
    * n'a jamais ete verifie sur le tracker (fusion Bibliotheque/Scan,
    * AUTOMATION.md sous-projet 8). Jamais
    * rafraichi par un simple rechargement de la bibliotheque. */
-  status: GapStatus | null;
+  status: LibraryStatus | null;
   checked_at: number | null;
   has_freeleech_alternative: boolean;
   has_double_upload_window: boolean;
@@ -295,6 +299,13 @@ export interface LibraryItem {
   conformity_ok?: number;
   conformity_total?: number;
   conformity_reasons?: string[];
+  /** Slot du tracker retenu, slot principal (bonus), raison affichee au
+   * survol (aussi pour un slot indeterminable, statut null), et slot deduit
+   * d'un nom de torrent incomplet. */
+  slot_code?: string | null;
+  slot_main?: boolean;
+  slot_reason?: string | null;
+  slot_estimated?: boolean;
 }
 
 export type MediainfoState = "analyzed" | "pending" | "stale" | "error";

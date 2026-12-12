@@ -82,6 +82,7 @@ describe("DashboardPage", () => {
     expect(within(week).getByText("96 %")).toBeInTheDocument();
     expect(within(week).getByText("1 erreur sur 24")).toBeInTheDocument();
     expect(within(week).getByText("318")).toBeInTheDocument();
+    expect(within(week).getByText("À uploader")).toBeInTheDocument();
     expect(within(week).getByText("1,2 To libres")).toBeInTheDocument();
     expect(within(week).getByText("48,0 Mo")).toBeInTheDocument();
     expect(within(week).getByRole("img", { name: /14 jours : 13 au total/ })).toBeInTheDocument();
