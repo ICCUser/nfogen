@@ -2504,3 +2504,58 @@ def test_commit_refuses_non_conforming_file(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Débit vidéo 900 kb/s"):
         commit_upload("X.2020.1080p.BluRay.x265-TEAM", files)
     assert list(staging_dir.iterdir()) == []
+
+
+# --------------------------------------------------------------------------- #
+# Slots C411 : l'apercu signale un slot deja mieux occupe, sans bloquer
+# --------------------------------------------------------------------------- #
+_SLOT_PATH = "/media/X.2020.VFF.1080p.BluRay.AC3.x265-TEAM.mkv"
+
+
+def _slot_result(matches: list[str]):
+    from nfogen.gapscan import GapResult, GapStatus
+    from nfogen.quality import parse_release_name
+    from nfogen.torznab_client import TorznabRelease
+
+    return GapResult(
+        media_type="movie", title="X", year=2020, season_number=None, imdb_id=None, tmdb_id=None,
+        tvdb_id=None, status=GapStatus.COVERED, local_quality=parse_release_name(_Path(_SLOT_PATH).stem),
+        c411_matches=[TorznabRelease(title=m, guid=m, link="l") for m in matches],
+        local_paths=[_SLOT_PATH], path_resolved=True,
+    )
+
+
+def test_preview_warns_when_slot_beaten(monkeypatch):
+    _conf_store(_SLOT_PATH, 4_000_000)
+    better = "X.2020.MULTI.VF2.1080p.BluRay.AC3.5.1.x265-OTHER"
+    monkeypatch.setattr("nfogen.gapscan_runner.results", lambda **k: [_slot_result([better])])
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([_SLOT_PATH])[0]
+    slot = [w for w in group.warnings if w.startswith("Slot C411 — ")]
+    assert len(slot) == 1 and "battu par" in slot[0]
+    assert group.blocked is False
+
+
+def test_preview_no_slot_warning_when_free(monkeypatch):
+    _conf_store(_SLOT_PATH, 4_000_000)
+    monkeypatch.setattr("nfogen.gapscan_runner.results", lambda **k: [_slot_result([])])
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([_SLOT_PATH])[0]
+    assert not any(w.startswith("Slot C411") for w in group.warnings)
+
+
+def test_slot_warnings_without_scan_result(monkeypatch):
+    from nfogen import upload_prep
+
+    monkeypatch.setattr("nfogen.gapscan_runner.results", lambda **k: [])
+    assert upload_prep.slot_warnings([_SLOT_PATH], "c411") == []
+
+
+def test_preview_slot_warning_does_not_block_commit(monkeypatch):
+    from nfogen import upload_prep
+
+    _conf_store(_SLOT_PATH, 4_000_000)
+    monkeypatch.setattr("nfogen.gapscan_runner.results",
+                        lambda **k: [_slot_result(["X.2020.MULTI.VF2.1080p.BluRay.AC3.5.1.x265-OTHER"])])
+    assert upload_prep.slot_warnings([_SLOT_PATH], "c411")
+    assert upload_prep.conformity_refusals([_SLOT_PATH], "c411") == []

@@ -26,6 +26,7 @@ from . import (
     gapscan_config_store,
     gapscan_runner,
     mediainfo_cache,
+    slots,
     tracker_pacer,
     tracker_profile,
     transfer_rate,
@@ -377,6 +378,7 @@ def _preview_season_pack(
 
     refusals, conformity_warnings = _conformity_report([f.source_path for f in files], profile)
     warnings = warnings + conformity_warnings + [_CONFORMITY_PREFIX + r for r in refusals]
+    warnings = warnings + slot_warnings([f.source_path for f in files], profile)
     return GroupProposal(
         release_name=proposal.name, files=files, warnings=warnings, blocked=bool(refusals),
     )
@@ -533,6 +535,7 @@ def preview_upload(
 
         refusals, conformity_warnings = _conformity_report(group_paths, profile)
         warnings = warnings + conformity_warnings + [_CONFORMITY_PREFIX + r for r in refusals]
+        warnings = warnings + slot_warnings(group_paths, profile)
         blocked = blocked or bool(refusals)
 
         proposals.append(
@@ -579,6 +582,31 @@ def _conformity_report(paths: list[str], profile: str) -> tuple[list[str], list[
         refusals += [f"{name} : {r}" for r in verdict.refusals]
         warnings += [f"{name} : {w}" for w in verdict.warnings]
     return refusals, warnings
+
+
+_SLOT_PREFIX = "Slot C411 — "
+
+
+def slot_warnings(paths: list[str], profile: str) -> list[str]:
+    """Avertissement si le dernier scan connu de ces fichiers donne un slot
+    deja mieux occupe ("Battu") ou aucun slot (voir slots.py). Jamais
+    bloquant : le slot est une estimation, seule la conformite bloque."""
+    rules = slots.rules_for(profile)
+    if rules is None or not paths:
+        return []
+    wanted = set(paths)
+    result = next(
+        (r for r in gapscan_runner.results()
+         if r.media_type in ("movie", "series") and wanted & set(r.local_paths)),
+        None,
+    )
+    if result is None:
+        return []
+    facts = next((f for f in (_file_facts(p) for p in paths) if f), None)
+    verdict = slots.verdict_for(result.local_quality, facts, result.c411_matches, rules)
+    if verdict.status not in ("beaten", "no_slot"):
+        return []
+    return [_SLOT_PREFIX + verdict.reason]
 
 
 def conformity_refusals(paths: list[str], profile: str) -> list[str]:
