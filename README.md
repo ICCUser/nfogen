@@ -586,9 +586,25 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
   entier si un seul épisode l'est), et l'envoi le refuse aussi côté
   serveur. Seuils et listes modifiables dans la section
   `video.conformity` du `rules.json` du profil.
-- **Scan** (bulk ou restreint à une sélection) — compare chaque titre
-  possédé au catalogue C411 (API Torznab) : absent, qualité
-  supérieure disponible, langue manquante, ou déjà couvert. Mode
+- **Slots C411** — le statut de la Bibliothèque dit dans lequel des 28
+  slots C411 le fichier entrerait, et ce qu'il en est : Slot libre, Bat
+  l'occupant, Coexistence possible (VFF face à VFQ, HDR seul face à DV
+  seul, son lossless face à lossy), Battu (l'occupant est meilleur, ou à
+  égalité : le plus ancien reste) ou Aucun slot (720p, SD, H.264 en
+  2160p…). Le survol donne le code du slot et le premier critère qui
+  départage ; un badge « Principal » signale un slot qui rapporte plus de
+  Zen. Les torrents C411 sont rangés d'après leur seul nom : un nom
+  incomplet compte quand même comme occupant (« slot estimé »). Un titre
+  dont le codec reste inconnu (analyse MediaInfo pas encore faite) est
+  « Non vérifié ». Calcul à l'affichage, depuis les torrents gardés par le
+  dernier scan et les analyses MediaInfo : corriger une règle ne demande
+  pas de rescan. Le tableau de bord compte les titres « À uploader » ;
+  l'aperçu d'upload avertit (sans bloquer) quand le slot est déjà mieux
+  occupé. Slots et ordres de priorité dans la section `video.slots` du
+  `rules.json` du profil.
+- **Scan** (bulk ou restreint à une sélection) — interroge le catalogue
+  C411 (API Torznab) pour chaque titre possédé et garde les torrents
+  trouvés ; le statut affiché vient des slots ci-dessus. Mode
   incrémental (ne réinterroge que ce qui a changé), respecte le
   débit limite du tracker.
 - **Proposition de nom + mise en scène + `.torrent`** — depuis un

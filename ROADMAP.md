@@ -26,8 +26,9 @@ C411. Historique détaillé des changements : `git log`.
   analyse MediaInfo déclenchées à l'import.
 - **Conformité C411** : fait (non publié). Chaque titre est classé selon
   les règles techniques du tracker ; l'aperçu et l'envoi refusent un
-  fichier non conforme. Prochaine étape : slots (quel slot un fichier
-  occupe, et s'il bat la version en ligne).
+  fichier non conforme.
+- **Slots C411** : fait (non publié). Le statut de la Bibliothèque dit
+  quel slot un fichier prendrait et s'il bat la version en ligne.
 
 - **Droits d'accès multi-utilisateurs** : fait. Scope réduit à plusieurs
   admins du même tracker, un seul rôle, pas de base de données. Comptes

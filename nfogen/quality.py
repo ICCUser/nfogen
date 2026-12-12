@@ -20,8 +20,10 @@ c411" + "Copie des regles de la page cat-video") :
     7. Codec audio (compatibilite -- volontairement PAS modelise, cf. note)
     8. HDR/Dolby Vision
 
-Deux limites assumees, faute de la page "Guide des slots" (referencee par
-la politique mais jamais fournie) :
+Ordre GENERAL, utilise par le scan (classement brut et reutilisation
+incrementale). Le statut affiche dans la Bibliotheque vient des slots du
+profil, avec leur ordre propre par slot : voir slots.py. Limites de cet
+ordre general :
   - Les criteres 3/5/8 (source/codec video/HDR) sont "contextuels au slot"
     selon la politique reelle -- cette page listerait la valeur de repli
     exacte par slot. Sans elle, un ordre GENERAL raisonnable est utilise

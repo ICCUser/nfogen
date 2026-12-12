@@ -19,6 +19,14 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ### Ajouté
 
+- Slots C411 : le statut de la Bibliothèque devient le verdict de slot
+  (Slot libre, Bat l'occupant, Coexistence possible, Battu, Aucun slot),
+  avec le code du slot et la raison au survol et un badge « Principal ».
+  Les 28 slots, les ordres de source par profil, les coexistences, la
+  règle de poids des WEBRip et les éditions spéciales sont déclarés dans
+  `video.slots` du `rules.json` du profil C411. Le tableau de bord compte
+  les titres « À uploader » ; l'aperçu d'upload avertit quand le slot est
+  déjà mieux occupé.
 - Conformité aux règles techniques C411 : colonne « C411 » et filtre dans
   la Bibliothèque (Conforme, Non conforme, n/total pour une saison
   partiellement vérifiée, Pas encore vérifié), raisons au survol. L'aperçu
