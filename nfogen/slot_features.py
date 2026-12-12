@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Any, Optional
 
 from .conformity import codec_family, resolution_class
@@ -77,6 +78,10 @@ _TITLE_END = re.compile(
     r"(?<![A-Za-z0-9])(?:19|20)\d{2}(?![A-Za-z0-9])|(?<![A-Za-z0-9])S\d{2}", re.IGNORECASE
 )
 
+# TRUEFRENCH designe la VFF ; FRENCH ne dit pas laquelle des VF : traite
+# comme le marqueur generique VF, qui ne coexiste avec aucune variante.
+_LANGUAGE_ALIASES = {"TRUEFRENCH": "VFF", "FRENCH": "VF"}
+
 _CHANNELS = {1: 1.0, 2: 2.0, 3: 2.1, 6: 5.1, 7: 6.1, 8: 7.1}
 _LOSSLESS_FACTS = ("MLP FA", "TRUEHD", "FLAC", "PCM")
 _LOSSY_FACTS = ("AAC", "E-AC-3", "AC-3", "OPUS", "MPEG AUDIO", "VORBIS")
@@ -106,13 +111,19 @@ def _audio_codec(name: str) -> Optional[str]:
     return next((codec for codec, regex in _AUDIO_RES if regex.search(name)), None)
 
 
-def _edition(name: str, editions: dict[str, str]) -> Optional[str]:
+@lru_cache(maxsize=8)
+def _edition_patterns(editions: tuple[tuple[str, str], ...]) -> list[tuple[str, re.Pattern[str]]]:
+    return [(key, _token(pattern)) for key, pattern in editions]
+
+
+def _edition(name: str, editions: tuple[tuple[str, str], ...]) -> Optional[str]:
     end = _TITLE_END.search(name)
     tail = name[end.end():] if end else name
-    return next((key for key, pattern in editions.items() if _token(pattern).search(tail)), None)
+    return next((key for key, regex in _edition_patterns(editions) if regex.search(tail)), None)
 
 
-def _features(quality: ReleaseQuality, editions: dict[str, str], size: Optional[int]) -> ReleaseFeatures:
+def _features(quality: ReleaseQuality, editions: tuple[tuple[str, str], ...],
+              size: Optional[int]) -> ReleaseFeatures:
     name = quality.raw
     codec = quality.codec.upper().replace(".", "").replace("-", "") if quality.codec else None
     lossless = None if quality.audio_type_rank is None else quality.audio_type_rank == 1
@@ -126,13 +137,21 @@ def _features(quality: ReleaseQuality, editions: dict[str, str], size: Optional[
         channels=quality.audio_channels,
         audio_codec=_audio_codec(name),
         language_tier=quality.language_tier,
-        language_tags=frozenset(lang.upper() for lang in quality.languages),
+        language_tags=frozenset(
+            _LANGUAGE_ALIASES.get(lang.upper(), lang.upper()) for lang in quality.languages
+        ),
         edition=_edition(name, editions),
         size=size,
     )
 
 
 def features_from_name(name: str, editions: dict[str, str], size: Optional[int] = None) -> ReleaseFeatures:
+    return _name_features(name, size, tuple(editions.items()))
+
+
+# Les memes noms de torrents reviennent a chaque affichage de la Bibliotheque.
+@lru_cache(maxsize=65536)
+def _name_features(name: str, size: Optional[int], editions: tuple[tuple[str, str], ...]) -> ReleaseFeatures:
     return _features(parse_release_name(name), editions, size)
 
 
@@ -152,7 +171,7 @@ def _fact_audio_codec(codec: str) -> Optional[str]:
 
 def local_features(quality: ReleaseQuality, facts: Optional[dict[str, Any]], editions: dict[str, str],
                    size: Optional[int] = None) -> ReleaseFeatures:
-    base = _features(quality, editions, size)
+    base = _features(quality, tuple(editions.items()), size)
     if not facts:
         return base
     changes: dict[str, Any] = {}

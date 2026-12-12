@@ -149,3 +149,33 @@ def test_rules_for_profile_without_slots_is_none(monkeypatch):
 
     monkeypatch.setattr(profile_store, "read_profile", lambda name: {"name": name, "rules": {"video": {}}})
     assert slots.rules_for("autre") is None
+
+
+def test_truefrench_is_vff_not_a_coexistence():
+    v = _eval("F.2020.TRUEFRENCH.1080p.BluRay.AAC.2.0.x264-T", "F.2020.VFF.1080p.BluRay.AAC.2.0.x264-X")
+    assert v.status == "beaten"
+
+
+def test_generic_french_never_claims_coexistence():
+    v = _eval("F.2020.FRENCH.1080p.BluRay.AAC.2.0.x264-T", "F.2020.VFF.1080p.BluRay.AAC.2.0.x264-X")
+    assert v.status == "beaten"
+    v = _eval("F.2020.VFQ.1080p.BluRay.AAC.2.0.x264-T", "F.2020.FRENCH.1080p.BluRay.AAC.2.0.x264-X")
+    assert v.status == "beaten"
+
+
+def test_repeated_library_verdicts_are_fast():
+    import time
+
+    names = [
+        "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-A", "F.2020.VFF.2160p.WEB.EAC3.5.1.HDR10.x265-B",
+        "F.2020.MULTI.VF2.1080p.Bluray.HDLight.EAC3.5.1.x265-C",
+        "F.2020.MULTI.VF2.2160p.UHD.BluRay.Remux.DV.HDR10.TrueHD.7.1.HEVC-D",
+    ] * 5
+    matches = [TorznabRelease(title=n, guid=n, link="l") for n in names]
+    quality = parse_release_name("F.2020.MULTI.VF2.1080p.WEB.EAC3.5.1.x265-T")
+    verdict_for(quality, None, matches, slots.rules_for("c411"))  # premier affichage
+    rules = slots.rules_for("c411")  # requete suivante : regles relues, nouvel objet
+    start = time.perf_counter()
+    for _ in range(1265):  # une bibliotheque entiere
+        verdict_for(quality, None, matches, rules)
+    assert time.perf_counter() - start < 0.5

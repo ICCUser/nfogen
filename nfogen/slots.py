@@ -10,8 +10,10 @@ marque "slot estime". Le doute joue toujours contre l'upload.
 """
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Literal, Optional
 
 from .quality import ReleaseQuality
@@ -191,7 +193,35 @@ def _slot_verdict(local: ReleaseFeatures, occupants: list[tuple[ReleaseFeatures,
     return "coexist", results[0][2], estimated
 
 
+# Regles deja vues, par empreinte : un verdict ne depend que du fichier
+# local, des torrents et des regles, et la Bibliotheque le redemande a
+# chaque affichage pour tous les titres.
+_RULES_BY_KEY: dict[str, dict[str, Any]] = {}
+_last_rules: tuple[Optional[dict[str, Any]], str] = (None, "")
+
+
+def _rules_key(rules: dict[str, Any]) -> str:
+    global _last_rules
+    if _last_rules[0] is rules:
+        return _last_rules[1]
+    key = json.dumps(rules, sort_keys=True)
+    _RULES_BY_KEY.setdefault(key, rules)
+    _last_rules = (rules, key)
+    return key
+
+
 def evaluate(local: ReleaseFeatures, remotes: list[ReleaseFeatures], rules: dict[str, Any]) -> SlotVerdict:
+    return _evaluate_cached(local, tuple(remotes), _rules_key(rules))
+
+
+@lru_cache(maxsize=32768)
+def _evaluate_cached(
+    local: ReleaseFeatures, remotes: tuple[ReleaseFeatures, ...], rules_key: str,
+) -> SlotVerdict:
+    return _evaluate(local, list(remotes), _RULES_BY_KEY[rules_key])
+
+
+def _evaluate(local: ReleaseFeatures, remotes: list[ReleaseFeatures], rules: dict[str, Any]) -> SlotVerdict:
     missing = [label for label, value in (("résolution", local.resolution), ("source", local.family),
                                           ("codec", local.codec)) if value is None]
     if missing:
