@@ -112,6 +112,13 @@ class LibraryItem:
     # Nom de qualite Radarr/Sonarr ("WEBDL-1080p"), garde tel quel : source de
     # repli pour la conformite quand le nom de release d'origine est absent.
     arr_quality: Optional[str] = None
+    # Slot du tracker (calcule a l'affichage, jamais persiste, voir slots.py
+    # et api._apply_slots) : code du slot retenu, slot principal ou non,
+    # raison affichee au survol, et slot deduit d'un nom incomplet.
+    slot_code: Optional[str] = None
+    slot_main: bool = False
+    slot_reason: Optional[str] = None
+    slot_estimated: bool = False
 
 
 @dataclass
@@ -186,7 +193,7 @@ def detect_season_packs(items: list[LibraryItem]) -> list[SeasonPackSuggestion]:
     return suggestions
 
 
-def _previous_key(r: GapResult) -> str:
+def result_key(r: GapResult) -> str:
     """Meme calcul que gapscan._result_key (prive), duplique ici en chaine
     (voir upload_history_store.key_str) pour matcher directement
     LibraryItem.key -- reutilise movie_key/series_key (deja publiques,
@@ -195,6 +202,16 @@ def _previous_key(r: GapResult) -> str:
     if r.media_type == "movie":
         return upload_history_store.key_str(movie_key(r.imdb_id, r.tmdb_id, r.title, r.year))
     return upload_history_store.key_str(series_key(r.tvdb_id, r.imdb_id, r.title, r.season_number))
+
+
+_previous_key = result_key
+
+# Ordre du tri par statut : verdicts de slot du plus au moins interessant,
+# puis statuts bruts du scan (profil sans slots), erreur, jamais verifie.
+_STATUS_SORT_RANK = {
+    "slot_free": 0, "beats_occupant": 1, "coexist": 2, "beaten": 3, "no_slot": 4,
+    "absent": 5, "quality_gap": 6, "language_gap": 7, "covered": 8, "error": 9,
+}
 
 
 def find_result_by_key(key: str, results: list[GapResult]) -> Optional[GapResult]:
@@ -219,7 +236,7 @@ def sort_library_items(
     key_funcs: dict[str, Callable[[LibraryItem], Any]] = {
         "title": lambda i: (i.title.lower(), i.year or 0),
         "media_type": lambda i: i.media_type,
-        "status": lambda i: i.status or "",
+        "status": lambda i: _STATUS_SORT_RANK.get(i.status, 10) if i.status else 10,
         "team": lambda i: i.team or "",
         "quality": lambda i: i.local_quality.resolution or 0,
         "added_at": lambda i: i.added_at or 0.0,

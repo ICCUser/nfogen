@@ -2475,6 +2475,7 @@ def test_gapscan_library_includes_known_tracker_status_after_a_scan(reload_api, 
         NFOGEN_API_TOKEN=None, NFOGEN_C411_API_KEY="x",
         NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
     )
+    monkeypatch.setattr(mod.slots, "rules_for", lambda profile: None)  # statut brut : profil sans slots
     _patch_gapscan_clients(monkeypatch, mod)
     client = TestClient(mod.app)
 
@@ -2503,6 +2504,7 @@ def test_gapscan_library_filters_by_status_after_a_scan(reload_api, monkeypatch)
         NFOGEN_API_TOKEN=None, NFOGEN_C411_API_KEY="x",
         NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
     )
+    monkeypatch.setattr(mod.slots, "rules_for", lambda profile: None)  # statut brut : profil sans slots
     _patch_gapscan_clients(monkeypatch, mod)
     client = TestClient(mod.app)
 
@@ -2702,6 +2704,7 @@ def test_gapscan_library_reflects_a_scan_finished_after_the_cache_sync(reload_ap
         synced_at=1700000000.0,
     )
     # Le scan se termine ensuite (resultats en memoire), sans nouvelle synchro.
+    monkeypatch.setattr(mod.slots, "rules_for", lambda profile: None)  # statut brut : profil sans slots
     monkeypatch.setattr(mod.gapscan_runner, "results", lambda **k: [scanned])
     client = TestClient(mod.app)
 
@@ -3816,3 +3819,117 @@ def test_webhook_real_receive_never_500(reload_api):
     for body in ([1, 2], {"eventType": None}, {"eventType": "Download", "movieFile": [1]}):
         resp = client.post("/webhooks/sonarr", json=body, auth=("nfogen", _WEBHOOK_SECRET))
         assert resp.status_code == 200
+
+
+def _slot_case(name: str, matches: list[str], *, status=None, media_type: str = "movie",
+               paths: tuple[str, ...] = (), size=None, arr_quality=None, key_suffix: str = ""):
+    from dataclasses import replace
+
+    from nfogen.gapscan import GapResult, GapStatus
+    from nfogen.gapscan_library import _previous_key
+    from nfogen.quality import parse_release_name
+    from nfogen.torznab_client import TorznabRelease
+
+    title = f"Film{key_suffix}"
+    result = GapResult(
+        media_type=media_type, title=title, year=2020, season_number=1 if media_type == "series" else None,
+        imdb_id=None, tmdb_id=None, tvdb_id=None, status=status or GapStatus.COVERED,
+        local_quality=parse_release_name(name), checked_at=1700000500.0,
+        c411_matches=[TorznabRelease(title=m, guid=m, link="l", size=s) for m, s in matches],
+        error="boom" if status == GapStatus.ERROR else None,
+    )
+    item = replace(
+        _mi_item(_previous_key(result), list(paths), media_type),
+        title=title, year=2020, local_quality=parse_release_name(name), size_bytes=size,
+        arr_quality=arr_quality,
+    )
+    return item, result
+
+
+def _slot_client(reload_api, monkeypatch, cases):
+    mod, client = _mi_client(reload_api, [c[0] for c in cases])
+    monkeypatch.setattr(mod.gapscan_runner, "results", lambda **k: [c[1] for c in cases])
+    return mod, client
+
+
+_REMUX = ("F.2020.MULTI.VF2.2160p.UHD.BluRay.Remux.DV.HDR10.TrueHD.7.1.HEVC-X", None)
+
+
+def test_library_status_is_slot_verdict(reload_api, monkeypatch):
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case("F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T", [_REMUX]),
+    ])
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert item["status"] == "slot_free" and item["slot_code"] == "COMPAT-01"
+    assert item["slot_main"] is True and "COMPAT-01" in item["slot_reason"]
+    assert item["slot_estimated"] is False
+
+
+def test_library_status_filter_uses_slot_verdict(reload_api, monkeypatch):
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case("F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T", [_REMUX]),
+    ])
+    assert client.get("/gapscan/library", params={"status": "slot_free"}).json()["total"] == 1
+    assert client.get("/gapscan/library", params={"status": "covered"}).json()["total"] == 0
+
+
+def test_library_slot_undetermined_without_codec(reload_api, monkeypatch):
+    _, client = _slot_client(reload_api, monkeypatch, [_slot_case("WEBDL-1080p", [])])
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert item["status"] is None and item["slot_reason"].startswith("Slot indéterminable")
+    assert client.get("/gapscan/library", params={"status": "not_verified"}).json()["total"] == 1
+
+
+def test_library_slot_uses_facts(reload_api, monkeypatch):
+    _conf_store("/m/f.mkv", _conf_facts(4_000_000))
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case("F.2020.MULTI.VF2.1080p.WEB.EAC3.5.1-T", [], paths=("/m/f.mkv",)),
+    ])
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert item["status"] == "slot_free" and item["slot_code"] in ("OPTI-1080-SDR-WR", "OPTI-1080-SDR-BD")
+
+
+def test_library_slot_quality_falls_back_to_arr(reload_api, monkeypatch):
+    _conf_store("/m/g.mkv", _conf_facts(4_000_000))
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case("x", [], paths=("/m/g.mkv",), arr_quality="WEBDL-1080p"),
+    ])
+    assert client.get("/gapscan/library").json()["items"][0]["status"] == "slot_free"
+
+
+def test_library_error_and_unscanned_unchanged(reload_api, monkeypatch):
+    from nfogen.gapscan import GapStatus
+
+    err_item, err_result = _slot_case("F.2020.MULTI.1080p.BluRay.AAC.2.0.x264-T", [], status=GapStatus.ERROR)
+    never, _ = _slot_case("F.2020.MULTI.1080p.BluRay.AAC.2.0.x264-T", [], key_suffix="2")
+    mod, client = _mi_client(reload_api, [err_item, never])
+    monkeypatch.setattr(mod.gapscan_runner, "results", lambda **k: [err_result])
+    items = {i["title"]: i for i in client.get("/gapscan/library").json()["items"]}
+    assert items["Film"]["status"] == "error" and items["Film"]["slot_reason"] is None
+    assert items["Film2"]["status"] is None and items["Film2"]["slot_reason"] is None
+
+
+def test_library_without_slot_rules_keeps_scan_status(reload_api, monkeypatch):
+    mod, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case("F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T", [_REMUX]),
+    ])
+    monkeypatch.setattr(mod.slots, "rules_for", lambda profile: None)
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert item["status"] == "covered" and item["slot_code"] is None
+
+
+def test_series_slot_ignores_size(reload_api, monkeypatch):
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case("F.S01.MULTI.VF2.1080p.WEBRip.AAC.2.0.x264-T",
+                   [("F.S01E01.MULTI.VF2.1080p.WEB-DL.AAC.2.0.x264-X", 1_000_000)],
+                   media_type="series", size=9_000_000_000),
+    ])
+    assert client.get("/gapscan/library").json()["items"][0]["status"] == "beats_occupant"
+
+
+def test_movie_slot_applies_webrip_size(reload_api, monkeypatch):
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case("F.2020.MULTI.VF2.1080p.WEBRip.AAC.2.0.x264-T",
+                   [("F.2020.MULTI.VF2.1080p.WEB-DL.AAC.2.0.x264-X", 1_000_000)], size=9_000_000_000),
+    ])
+    assert client.get("/gapscan/library").json()["items"][0]["status"] == "beaten"

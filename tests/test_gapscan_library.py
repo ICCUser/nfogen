@@ -578,3 +578,19 @@ def test_list_library_keeps_arr_quality_name():
     items = gapscan_library.list_library(radarr=_FakeRadarr([movie]), sonarr=_FakeSonarr([season]))
     assert next(i for i in items if i.media_type == "movie").arr_quality == "WEBDL-1080p"
     assert next(i for i in items if i.media_type == "series").arr_quality == "Bluray-1080p"
+
+
+def test_sort_by_status_uses_slot_rank():
+    from dataclasses import replace
+
+    from nfogen.gapscan_library import LibraryItem, sort_library_items
+    from nfogen.quality import ReleaseQuality
+
+    base = LibraryItem(
+        media_type="movie", title="t", year=None, season_number=None, imdb_id=None, tvdb_id=None,
+        tmdb_id=None, genres=[], added_at=None, local_quality=ReleaseQuality(raw="x"), radarr_movie_id=1,
+        sonarr_series_id=None, already_processed=False, last_processed_at=None, key="k",
+    )
+    items = [replace(base, status=s) for s in ("beaten", None, "slot_free", "coexist", "covered")]
+    ordered = sort_library_items(items, "status", "asc")
+    assert [i.status for i in ordered] == ["slot_free", "coexist", "beaten", "covered", None]

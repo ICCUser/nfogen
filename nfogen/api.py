@@ -48,7 +48,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, accounts, conformity, db, engine, profile_store, task_manager, tracker_pacer
+from . import __version__, accounts, conformity, db, engine, profile_store, slots, task_manager, tracker_pacer
 from .accounts import AccountsError
 from .profile_store import ProfileStoreError
 from .quality import parse_release_name
@@ -1141,7 +1141,11 @@ def gapscan_library_endpoint(
     # derniere synchro Radarr/Sonarr (toutes les 15 min), si bien qu'un scan
     # termine restait affiche "Non verifie" (bug reel, 2026-10-18). Aucun
     # appel Radarr/Sonarr ici, seulement une recherche par cle en memoire.
-    items = gapscan_library.apply_scan_results(items, gapscan_runner.results(), profile)
+    scan_results = gapscan_runner.results()
+    items = gapscan_library.apply_scan_results(items, scan_results, profile)
+    # Le statut affiche est le verdict de slot (voir _apply_slots) : calcule
+    # avant le filtre par statut.
+    items = _apply_slots(items, scan_results, profile)
 
     # Calcule sur le resultat COMPLET (avant filtre q/pagination) : sinon un
     # filtre actif masquerait des saisons pourtant concernees par un pack.
@@ -1186,6 +1190,37 @@ def gapscan_library_endpoint(
         "last_attempt_at": attempt.last_attempt_at,
         "last_attempt_error": attempt.last_attempt_error,
     }
+
+
+def _apply_slots(items: list[Any], results: list[Any], profile: str) -> list[Any]:
+    """Remplace le statut brut du scan par le verdict de slot du tracker
+    (voir slots.py), a partir des torrents gardes par le dernier scan et des
+    faits MediaInfo en base (une requete par lot, aucun acces disque ni
+    tracker). Inchanges : profil sans slots, titre jamais scanne, erreur de
+    scan. Statut None si le slot est indeterminable, raison au survol."""
+    rules = slots.rules_for(profile)
+    if rules is None:
+        return items
+    by_key = {gapscan_library.result_key(r): r for r in results if r.media_type in ("movie", "series")}
+    paths_by_item = [mediainfo_scan_runner.item_paths(i) for i in items]
+    facts = mediainfo_cache.facts_for_paths(p for paths in paths_by_item for p in paths)
+    out = []
+    for item, paths in zip(items, paths_by_item):
+        result = by_key.get(item.key)
+        if result is None or item.status is None or item.status == "error":
+            out.append(item)
+            continue
+        quality = item.local_quality
+        if not quality.source and item.arr_quality:
+            quality = parse_release_name(item.arr_quality)
+        item_facts = next((facts[p] for p in paths if facts.get(p)), None)
+        size = item.size_bytes if item.media_type == "movie" else None
+        verdict = slots.verdict_for(quality, item_facts, result.c411_matches, rules, size)
+        out.append(replace(
+            item, status=verdict.status, slot_code=verdict.slot, slot_main=verdict.main,
+            slot_reason=verdict.reason or None, slot_estimated=verdict.estimated,
+        ))
+    return out
 
 
 def _apply_mediainfo_state(items: list[Any]) -> list[Any]:
