@@ -152,6 +152,7 @@ def _json(value: Any) -> Optional[str]:
 
 def store(
     path: str, fp: Fingerprint, *, scan_mode: str, xml: str, text: Optional[str], summary: dict,
+    facts: Optional[dict] = None,
 ) -> None:
     now = time.time()
     with _write() as conn:
@@ -162,8 +163,8 @@ def store(
             INSERT INTO mediainfo_cache(path, file_name, size_bytes, mtime_ns, scan_mode, xml, text,
                 video_width, video_height, video_format, video_bit_rate, frame_rate, hdr_format,
                 audio_formats, audio_languages, subtitle_languages, duration_ms,
-                analyzed_at, checked_at, error, stale)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)
+                analyzed_at, checked_at, facts, error, stale)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)
             ON CONFLICT(path) DO UPDATE SET
                 file_name = excluded.file_name, size_bytes = excluded.size_bytes,
                 mtime_ns = excluded.mtime_ns, scan_mode = excluded.scan_mode,
@@ -174,7 +175,7 @@ def store(
                 audio_formats = excluded.audio_formats, audio_languages = excluded.audio_languages,
                 subtitle_languages = excluded.subtitle_languages, duration_ms = excluded.duration_ms,
                 analyzed_at = excluded.analyzed_at, checked_at = excluded.checked_at,
-                error = NULL, stale = 0
+                facts = excluded.facts, error = NULL, stale = 0
             """,
             (
                 path, fp.file_name, fp.size_bytes, fp.mtime_ns, scan_mode, xml, text,
@@ -182,9 +183,73 @@ def store(
                 summary.get("video_bit_rate"), summary.get("frame_rate"), summary.get("hdr_format"),
                 _json(summary.get("audio_formats")), _json(summary.get("audio_languages")),
                 _json(summary.get("subtitle_languages")), summary.get("duration_ms"),
-                now, now,
+                now, now, _json(facts),
             ),
         )
+
+
+def facts_for_paths(paths: Iterable[str]) -> dict[str, Optional[dict]]:
+    """Faits techniques des analyses valides (ni en erreur ni perimees) ;
+    `None` si l'analyse n'a pas encore ses faits. Un chemin absent du
+    resultat n'a pas d'analyse utilisable."""
+    conn = _conn()
+    if conn is None:
+        return {}
+    wanted = list(dict.fromkeys(paths))
+    out: dict[str, Optional[dict]] = {}
+    try:
+        for i in range(0, len(wanted), _BATCH):
+            chunk = wanted[i : i + _BATCH]
+            marks = ",".join("?" * len(chunk))
+            for path, facts in conn.execute(
+                f"SELECT path, facts FROM mediainfo_cache WHERE path IN ({marks}) "
+                "AND error IS NULL AND stale = 0",
+                chunk,
+            ):
+                try:
+                    out[path] = json.loads(facts) if facts else None
+                except ValueError:
+                    out[path] = None
+    except sqlite3.Error as exc:
+        _warn(exc)
+        return {}
+    return out
+
+
+def paths_missing_facts(limit: int) -> list[str]:
+    """Analyses valides sans faits (creees avant leur introduction)."""
+    conn = _conn()
+    if conn is None:
+        return []
+    try:
+        rows = conn.execute(
+            "SELECT path FROM mediainfo_cache WHERE facts IS NULL AND error IS NULL "
+            "AND xml IS NOT NULL LIMIT ?",
+            (limit,),
+        ).fetchall()
+    except sqlite3.Error as exc:
+        _warn(exc)
+        return []
+    return [r[0] for r in rows]
+
+
+def stored_xml(path: str) -> Optional[str]:
+    conn = _conn()
+    if conn is None:
+        return None
+    try:
+        row = conn.execute("SELECT xml FROM mediainfo_cache WHERE path = ?", (path,)).fetchone()
+    except sqlite3.Error as exc:
+        _warn(exc)
+        return None
+    return row[0] if row else None
+
+
+def set_facts(path: str, facts: dict) -> None:
+    with _write() as conn:
+        if conn is None:
+            return
+        conn.execute("UPDATE mediainfo_cache SET facts = ? WHERE path = ?", (_json(facts), path))
 
 
 def set_text(path: str, text: str) -> None:
@@ -311,7 +376,7 @@ def adopt(source_path: str, path: str) -> bool:
     cols = (
         "file_name, size_bytes, mtime_ns, scan_mode, xml, text, video_width, video_height, "
         "video_format, video_bit_rate, frame_rate, hdr_format, audio_formats, audio_languages, "
-        "subtitle_languages, duration_ms, analyzed_at, checked_at, error, stale"
+        "subtitle_languages, duration_ms, analyzed_at, checked_at, facts, error, stale"
     )
     with _write() as conn:
         if conn is None:

@@ -129,7 +129,16 @@ def _migration_3(conn: sqlite3.Connection) -> None:
             conn.execute(stmt)
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_migration_1, _migration_2, _migration_3]
+def _migration_4(conn: sqlite3.Connection) -> None:
+    """Faits techniques par fichier (JSON) pour la conformite tracker
+    (nfogen/conformity.py) ; NULL pour les analyses existantes, recalcule
+    depuis le XML stocke par l'analyse de fond."""
+    conn.execute("ALTER TABLE mediainfo_cache ADD COLUMN facts TEXT")
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
+    _migration_1, _migration_2, _migration_3, _migration_4,
+]
 SCHEMA_VERSION: int = len(MIGRATIONS)
 
 # Etat global, protege par _lock (RLock : legacy_import peut rappeler connect()).

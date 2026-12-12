@@ -55,7 +55,7 @@ class _Recorder:
         if Path(path).name in self.fail_on:
             raise RuntimeError("analyse impossible")
         fp = mediainfo_cache.fingerprint_of(Path(path))
-        mediainfo_cache.store(str(path), fp, scan_mode="quick", xml="<x/>", text="T", summary={})
+        mediainfo_cache.store(str(path), fp, scan_mode="quick", xml="<x/>", text="T", summary={}, facts={})
         return mediainfo_cache.lookup(str(path), fp)
 
     @property
@@ -185,7 +185,7 @@ def test_priority_requests_run_before_library_backlog(tmp_path, rec):
 def test_request_forces_reanalysis_of_valid_entry(tmp_path, rec):
     a = _file(tmp_path, "a.mkv")
     mediainfo_cache.store(a, mediainfo_cache.fingerprint_of(Path(a)), scan_mode="quick", xml="<x/>",
-                          text="T", summary={})
+                          text="T", summary={}, facts={})
     library_inventory_store.save([_item("ka", [a])], 1.0)
     assert runner.request(["ka", "inconnue"]) == 1
     _drain()
@@ -256,7 +256,7 @@ def test_same_file_under_another_path_is_adopted(tmp_path, rec):
 def test_revalidation_requeues_stale_file(tmp_path, rec, monkeypatch):
     a = _file(tmp_path, "a.mkv")
     mediainfo_cache.store(a, mediainfo_cache.fingerprint_of(Path(a)), scan_mode="quick", xml="<x/>",
-                          text="T", summary={})
+                          text="T", summary={}, facts={})
     st = os.stat(a)
     os.utime(a, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000_000))
     monkeypatch.setattr(runner, "_REVALIDATE_AFTER_SECONDS", -1.0)
@@ -269,7 +269,7 @@ def test_revalidation_requeues_stale_file(tmp_path, rec, monkeypatch):
 def test_recently_checked_files_are_not_revalidated(tmp_path, rec):
     a = _file(tmp_path, "a.mkv")
     mediainfo_cache.store(a, mediainfo_cache.fingerprint_of(Path(a)), scan_mode="quick", xml="<x/>",
-                          text="T", summary={})
+                          text="T", summary={}, facts={})
     assert runner.step() == "idle"
 
 
@@ -314,3 +314,18 @@ def test_prioritize_ignores_already_analyzed(tmp_path):
     runner.on_library_synced([_item("c", [c])])
     assert runner.prioritize([c]) == 0
     assert runner._pop() is None
+
+
+def test_runner_backfills_facts_from_xml_without_reading_file(tmp_path, monkeypatch):
+    from nfogen import extract
+
+    c = _file(tmp_path, "c.mkv")
+    fp = mediainfo_cache.fingerprint_of(Path(c))
+    mediainfo_cache.store(c, fp, scan_mode="quick", xml="<stored/>", text="T", summary={})
+    os.remove(c)  # aucune lecture du fichier n'est possible
+    seen: list[str] = []
+    monkeypatch.setattr(extract, "facts_from_xml", lambda xml, path: seen.append(xml) or {"from": xml})
+    assert runner.step() == "facts"
+    assert seen == ["<stored/>"]
+    assert mediainfo_cache.facts_for_paths([c]) == {c: {"from": "<stored/>"}}
+    assert runner.step() == "idle"

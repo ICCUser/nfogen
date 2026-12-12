@@ -283,6 +283,28 @@ def _revalidate_one() -> bool:
     return True
 
 
+_FACTS_BATCH = 200
+
+
+def _backfill_facts() -> bool:
+    """Complete les faits techniques des analyses anterieures a leur
+    introduction, depuis le XML stocke (jamais de lecture du fichier)."""
+    from . import extract
+
+    paths = mediainfo_cache.paths_missing_facts(_FACTS_BATCH)
+    for path in paths:
+        xml = mediainfo_cache.stored_xml(path)
+        if not xml:
+            continue
+        try:
+            facts = extract.facts_from_xml(xml, path)
+        except Exception as exc:  # analyse stockee illisible : on la marque, sans boucler
+            logger.warning("Faits MediaInfo non recalcules (%s)", type(exc).__name__)
+            facts = {}
+        mediainfo_cache.set_facts(path, facts)
+    return bool(paths)
+
+
 def step() -> str:
     """Une decision du runner, sans attente : `paused`, `analyzed`,
     `revalidated` ou `idle`."""
@@ -296,6 +318,8 @@ def step() -> str:
     item = _pop()
     if item is None:
         _close_batch()
+        if _backfill_facts():
+            return "facts"
         return "revalidated" if _revalidate_one() else "idle"
     _open_batch()
     _analyze_one(*item)

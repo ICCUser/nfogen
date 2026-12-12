@@ -10,7 +10,7 @@ import contextlib
 import re
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from . import formats, mediainfo_cache
 
@@ -158,6 +158,7 @@ def analyze_file(
         mediainfo_cache.store(
             path, fp, scan_mode=entry.scan_mode, xml=entry.xml, text=entry.text,
             summary=_summary(_metadata_from_mediainfo(mi, source), mi),
+            facts=facts_from_mediainfo(mi, source),
         )
     return entry
 
@@ -195,6 +196,52 @@ def extract_video_metadata(source: Path) -> dict[str, Any]:
     de profil (cross-check release_name/fichier) et `name_proposal`."""
     source = Path(source)
     return _metadata_from_mediainfo(_mediainfo_from_xml(analyze_file(source).xml), source)
+
+
+def _int(value: Any) -> Optional[int]:
+    try:
+        return int(float(str(value).split("/")[0].strip()))
+    except (TypeError, ValueError):
+        return None
+
+
+_DV_PROFILE = re.compile(r"dv[a-z]{2}\.(\d{2})")
+
+
+def facts_from_mediainfo(mi: Any, source: Path) -> dict[str, Any]:
+    """Faits techniques utiles a la conformite tracker (nfogen/conformity.py),
+    stockes avec l'analyse. Une valeur absente reste None (jamais devinee)."""
+    video = next((t for t in mi.tracks if t.track_type == "Video"), None)
+    dv_match = _DV_PROFILE.search(str(getattr(video, "hdr_format_profile", None) or "")) if video else None
+
+    def v(name: str) -> Any:
+        return getattr(video, name, None) if video is not None else None
+
+    return {
+        "video_format": v("format"),
+        "width": _int(v("width")),
+        "height": _int(v("height")),
+        "video_bit_rate": _int(v("bit_rate")),
+        "encoder": v("writing_library") or v("encoded_library_name") or None,
+        "reencoded": bool(v("encoding_settings")),
+        "container": source.suffix.lstrip(".").upper() or None,
+        "hdr_format": v("hdr_format") or None,
+        "dv_profile": int(dv_match.group(1)) if dv_match else None,
+        "audio": [
+            {"language": t.language or None, "channels": _int(t.channel_s), "codec": t.format or None}
+            for t in mi.tracks if t.track_type == "Audio"
+        ],
+        "subtitles": [
+            {"language": t.language or None, "forced": getattr(t, "forced", None) == "Yes"}
+            for t in mi.tracks if t.track_type == "Text"
+        ],
+    }
+
+
+def facts_from_xml(xml: str, path: str) -> dict[str, Any]:
+    """Faits recalcules depuis une analyse deja stockee (aucune lecture du
+    fichier video)."""
+    return facts_from_mediainfo(_mediainfo_from_xml(xml), Path(path))
 
 
 def _metadata_from_mediainfo(mi: Any, source: Path) -> dict[str, Any]:

@@ -211,12 +211,11 @@ def test_schema_version_2_adds_tasks_table_to_v1_db(monkeypatch):
 
 
 def test_schema_version_3_adds_mediainfo_cache_to_v2_db(monkeypatch):
-    assert db.SCHEMA_VERSION == 3
     all_migrations = db.MIGRATIONS
     monkeypatch.setattr(db, "MIGRATIONS", all_migrations[:2])
     conn = db.connect()
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
-    monkeypatch.setattr(db, "MIGRATIONS", all_migrations)
+    monkeypatch.setattr(db, "MIGRATIONS", all_migrations[:3])
     db.reset_for_tests()
     conn = db.connect()
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
@@ -265,3 +264,22 @@ def test_other_process_closing_keeps_wal(tmp_path):
     subprocess.run([sys.executable, "-c", code], check=True)
     assert os.path.exists(wal)
     assert conn.execute("SELECT count(*) FROM t").fetchone()[0] == 1
+
+
+def test_schema_version_4_adds_facts_column(monkeypatch):
+    assert db.SCHEMA_VERSION == 4
+    all_migrations = db.MIGRATIONS
+    monkeypatch.setattr(db, "MIGRATIONS", all_migrations[:3])
+    conn = db.connect()
+    conn.execute(
+        "INSERT INTO mediainfo_cache(path, file_name, size_bytes, mtime_ns, scan_mode, xml,"
+        " analyzed_at, checked_at) VALUES ('/a.mkv', 'a.mkv', 1, 1, 'quick', '<x/>', 0, 0)"
+    )
+    conn.commit()
+    monkeypatch.setattr(db, "MIGRATIONS", all_migrations)
+    db.reset_for_tests()
+    conn = db.connect()
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(mediainfo_cache)")}
+    assert "facts" in cols
+    assert conn.execute("SELECT facts FROM mediainfo_cache").fetchone()[0] is None  # ligne existante gardee

@@ -280,3 +280,59 @@ def test_background_analysis_includes_text(tmp_path, fake_mediainfo):
     extract.analyze_file(mkv, background=True, need_text=True)
     extract.extract_video_text(mkv)
     assert fake.speeds("text") == [0.5]
+
+
+def _rich() -> _MI:
+    return _MI([
+        _Track("General", duration=5400000),
+        _Track("Video", bit_rate=4_500_000, frame_rate="23.976", height=800, width=1920, format="HEVC",
+               writing_library="x265 - core 199", encoding_settings="crf=20",
+               hdr_format="Dolby Vision, Version 1.0, Profile 8.1", hdr_format_profile="dvhe.08.06"),
+        _Track("Audio", language="fr", format="E-AC-3", channel_s=6),
+        _Track("Audio", language=None, format="AAC", channel_s="2"),
+        _Track("Text", language="fr", forced="Yes"),
+        _Track("Text", language="en", forced="No"),
+    ])
+
+
+def test_analyze_file_stores_facts(tmp_path, fake_mediainfo):
+    fake_mediainfo(quick=_rich())
+    mkv = _video(tmp_path)
+    extract.extract_video_metadata(mkv)
+    facts = mediainfo_cache.facts_for_paths([str(mkv)])[str(mkv)]
+    assert facts == {
+        "video_format": "HEVC", "width": 1920, "height": 800, "video_bit_rate": 4_500_000,
+        "encoder": "x265 - core 199", "reencoded": True, "container": "MKV",
+        "hdr_format": "Dolby Vision, Version 1.0, Profile 8.1", "dv_profile": 8,
+        "audio": [{"language": "fr", "channels": 6, "codec": "E-AC-3"},
+                  {"language": None, "channels": 2, "codec": "AAC"}],
+        "subtitles": [{"language": "fr", "forced": True}, {"language": "en", "forced": False}],
+    }
+
+
+def test_facts_without_dv_or_video(tmp_path):
+    facts = extract.facts_from_mediainfo(_MI([_Track("Audio", language="en", format="AAC")]), Path("x.mp4"))
+    assert facts["dv_profile"] is None
+    assert facts["video_format"] is None and facts["width"] is None
+    assert facts["container"] == "MP4"
+    assert facts["audio"] == [{"language": "en", "channels": None, "codec": "AAC"}]
+
+
+def test_facts_for_paths_skips_error_and_stale(tmp_path):
+    fp = mediainfo_cache.Fingerprint("a.mkv", 1, 1)
+    for p in ("/ok.mkv", "/err.mkv", "/stale.mkv"):
+        mediainfo_cache.store(p, fp, scan_mode="quick", xml="<x/>", text=None, summary={}, facts={"k": p})
+    mediainfo_cache.mark_error("/err.mkv", fp, "boom")
+    mediainfo_cache.mark_checked("/stale.mkv", stale=True)
+    out = mediainfo_cache.facts_for_paths(["/ok.mkv", "/err.mkv", "/stale.mkv", "/absent.mkv"])
+    assert out == {"/ok.mkv": {"k": "/ok.mkv"}}
+
+
+def test_facts_missing_listed_and_set():
+    fp = mediainfo_cache.Fingerprint("a.mkv", 1, 1)
+    mediainfo_cache.store("/old.mkv", fp, scan_mode="quick", xml="<x/>", text=None, summary={})
+    assert mediainfo_cache.facts_for_paths(["/old.mkv"]) == {"/old.mkv": None}
+    assert mediainfo_cache.paths_missing_facts(10) == ["/old.mkv"]
+    mediainfo_cache.set_facts("/old.mkv", {"k": 1})
+    assert mediainfo_cache.paths_missing_facts(10) == []
+    assert mediainfo_cache.facts_for_paths(["/old.mkv"]) == {"/old.mkv": {"k": 1}}
