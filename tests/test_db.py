@@ -192,13 +192,12 @@ def test_dead_thread_connection_is_closed_and_untracked():
 
 
 def test_schema_version_2_adds_tasks_table_to_v1_db(monkeypatch):
-    assert db.SCHEMA_VERSION == 2
     # Base en version 1 (processus precedent), puis migration vers la 2.
     all_migrations = db.MIGRATIONS
     monkeypatch.setattr(db, "MIGRATIONS", all_migrations[:1])
     conn = db.connect()
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
-    monkeypatch.setattr(db, "MIGRATIONS", all_migrations)
+    monkeypatch.setattr(db, "MIGRATIONS", all_migrations[:2])
     db.reset_for_tests()
     conn = db.connect()
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
@@ -209,3 +208,19 @@ def test_schema_version_2_adds_tasks_table_to_v1_db(monkeypatch):
     ]
     indexes = {r[1] for r in conn.execute("PRAGMA index_list(tasks)")}
     assert {"idx_tasks_state", "idx_tasks_created_at"} <= indexes
+
+
+def test_schema_version_3_adds_mediainfo_cache_to_v2_db(monkeypatch):
+    assert db.SCHEMA_VERSION == 3
+    all_migrations = db.MIGRATIONS
+    monkeypatch.setattr(db, "MIGRATIONS", all_migrations[:2])
+    conn = db.connect()
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    monkeypatch.setattr(db, "MIGRATIONS", all_migrations)
+    db.reset_for_tests()
+    conn = db.connect()
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(mediainfo_cache)")}
+    assert {"path", "file_name", "size_bytes", "mtime_ns", "xml", "text", "stale", "error"} <= cols
+    indexes = {r[1] for r in conn.execute("PRAGMA index_list(mediainfo_cache)")}
+    assert "idx_mediainfo_cache_fingerprint" in indexes

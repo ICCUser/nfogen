@@ -92,7 +92,44 @@ def _migration_2(conn: sqlite3.Connection) -> None:
             conn.execute(stmt)
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_migration_1, _migration_2]
+def _migration_3(conn: sqlite3.Connection) -> None:
+    """Cache des analyses MediaInfo (nfogen/mediainfo_cache.py) : une ligne
+    par fichier, empreinte (nom, taille, date) + sortie brute + resume."""
+    for stmt in (
+        """
+        CREATE TABLE mediainfo_cache (
+            path TEXT PRIMARY KEY,
+            file_name TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            mtime_ns INTEGER NOT NULL,
+            scan_mode TEXT,
+            xml TEXT,
+            text TEXT,
+            video_width INTEGER,
+            video_height INTEGER,
+            video_format TEXT,
+            video_bit_rate INTEGER,
+            frame_rate REAL,
+            hdr_format TEXT,
+            audio_formats TEXT,
+            audio_languages TEXT,
+            subtitle_languages TEXT,
+            duration_ms INTEGER,
+            analyzed_at REAL,
+            checked_at REAL,
+            error TEXT,
+            stale INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX idx_mediainfo_cache_fingerprint
+            ON mediainfo_cache(file_name, size_bytes, mtime_ns);
+        CREATE INDEX idx_mediainfo_cache_checked_at ON mediainfo_cache(checked_at);
+        """
+    ).split(";"):
+        if stmt.strip():
+            conn.execute(stmt)
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_migration_1, _migration_2, _migration_3]
 SCHEMA_VERSION: int = len(MIGRATIONS)
 
 # Etat global, protege par _lock (RLock : legacy_import peut rappeler connect()).

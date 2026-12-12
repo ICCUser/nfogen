@@ -19,7 +19,7 @@ for _var in (
 
 import pytest  # noqa: E402
 
-from nfogen import db, task_manager, tracker_pacer  # noqa: E402
+from nfogen import db, mediainfo_cache, task_manager, tracker_pacer  # noqa: E402
 
 
 def _wait_for_background_scan(timeout: float = 10.0) -> None:
@@ -50,10 +50,12 @@ def _isolated_data_dir(tmp_path, monkeypatch):
     db.reset_for_tests()
     tracker_pacer.reset_for_tests()
     task_manager.reset_for_tests()
+    mediainfo_cache.reset_for_tests()
     _reset_dashboard()
     yield
     _wait_for_background_scan()
     db.reset_for_tests()
     tracker_pacer.reset_for_tests()
     task_manager.reset_for_tests()
+    mediainfo_cache.reset_for_tests()
     _reset_dashboard()
