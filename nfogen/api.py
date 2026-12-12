@@ -36,15 +36,15 @@ import secrets
 import tempfile
 import threading
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
-from typing import Any, NamedTuple, Optional
+from typing import Any, Literal, NamedTuple, Optional
 
 from fastapi import Cookie, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import __version__, accounts, db, engine, profile_store, task_manager, tracker_pacer
 from .accounts import AccountsError
@@ -65,6 +65,8 @@ try:
         integrity_job_runner,
         library_inventory_store,
         library_sync_runner,
+        mediainfo_cache,
+        mediainfo_scan_runner,
         seed_match_job_runner,
         tracker_profile,
         upload_history_store,
@@ -737,12 +739,13 @@ def _start_library_sync() -> None:
     qui ne l'invoque pas explicitement."""
     if _GAPSCAN_AVAILABLE and library_inventory_store.is_configured():
         library_sync_runner.start(_LIBRARY_SYNC_INTERVAL_SECONDS)
+        mediainfo_scan_runner.start()
 
 
 # --------------------------------------------------------------------------- #
 # Registre des taches de fond (voir task_manager.py)
 # --------------------------------------------------------------------------- #
-_NON_CANCELLABLE_TASK_KINDS = frozenset({"gapscan", "library_sync"})
+_NON_CANCELLABLE_TASK_KINDS = frozenset({"gapscan", "library_sync", "mediainfo_scan"})
 _RUNNER_STATUS_RECONCILE = {
     "commit": "commit_job_runner",
     "integrity": "integrity_job_runner",
@@ -1057,6 +1060,7 @@ def gapscan_library_endpoint(
     status: Optional[str] = Query(None),
     added_since_days: Optional[float] = Query(None),
     processed: Optional[bool] = Query(None),
+    mediainfo: Optional[Literal["analyzed", "pending", "stale", "error"]] = Query(None),
     sort: Optional[str] = Query(None),
     order: str = Query("asc"),
     page: int = Query(1, ge=1),
@@ -1079,6 +1083,8 @@ def gapscan_library_endpoint(
     "not_verified" pour les items jamais scannes). `added_since_days` : ne
     garde que les items ajoutes il y a moins de N jours (ignore les items
     sans added_at connu). `processed` : filtre sur already_processed.
+    `mediainfo` : etat de l'analyse MediaInfo de l'item (voir
+    _apply_mediainfo_state ; aucun acces disque).
     `sort` : colonne de tri (`title`/`media_type`/`status`/`team`/
     `quality`/`added_at`/`size_bytes`, voir gapscan_library.sort_library_items)
     -- applique sur la liste deja filtree, AVANT pagination
@@ -1146,6 +1152,9 @@ def gapscan_library_endpoint(
         items = [i for i in items if i.added_at is not None and i.added_at >= cutoff]
     if processed is not None:
         items = [i for i in items if i.already_processed == processed]
+    items = _apply_mediainfo_state(items)
+    if mediainfo is not None:
+        items = [i for i in items if i.mediainfo_state == mediainfo]
 
     items = gapscan_library.sort_library_items(items, sort, order)
 
@@ -1160,6 +1169,65 @@ def gapscan_library_endpoint(
         "last_attempt_at": attempt.last_attempt_at,
         "last_attempt_error": attempt.last_attempt_error,
     }
+
+
+def _apply_mediainfo_state(items: list[Any]) -> list[Any]:
+    """Etat de l'analyse MediaInfo par item, lu dans le cache (une requete
+    par lot, aucun `stat()`) : `None` sans fichier connu ; sinon `error` si
+    un fichier est en erreur, `stale` si un fichier a change depuis son
+    analyse, `pending` s'il en reste a analyser, `analyzed` sinon."""
+    paths_by_item = [mediainfo_scan_runner.item_paths(i) for i in items]
+    states = mediainfo_cache.states_for_paths(p for paths in paths_by_item for p in paths)
+    out = []
+    for item, paths in zip(items, paths_by_item):
+        found = [states.get(p) for p in paths]
+        done = sum(1 for s in found if s == "analyzed")
+        if not paths:
+            state = None
+        elif "error" in found:
+            state = "error"
+        elif "stale" in found:
+            state = "stale"
+        elif done < len(paths):
+            state = "pending"
+        else:
+            state = "analyzed"
+        out.append(replace(item, mediainfo_state=state, mediainfo_done=done, mediainfo_total=len(paths)))
+    return out
+
+
+class MediainfoAnalyzeRequest(BaseModel):
+    keys: list[str] = Field(min_length=1, max_length=5000)
+
+
+@app.post("/gapscan/mediainfo/analyze", dependencies=[Depends(require_token)])
+def gapscan_mediainfo_analyze(body: MediainfoAnalyzeRequest) -> dict[str, int]:
+    """Analyse MediaInfo prioritaire (et forcee) des fichiers des items
+    selectionnes dans la Bibliotheque."""
+    _require_gapscan_available()
+    return {"queued": mediainfo_scan_runner.request(body.keys)}
+
+
+@app.get("/gapscan/mediainfo/status", dependencies=[Depends(require_token)])
+def gapscan_mediainfo_status() -> dict[str, Any]:
+    _require_gapscan_available()
+    return mediainfo_scan_runner.status()
+
+
+@app.post("/gapscan/mediainfo/pause", dependencies=[Depends(require_token)])
+def gapscan_mediainfo_pause() -> dict[str, Any]:
+    """Pause manuelle de l'analyse de fond (memorisee, survit a un
+    redemarrage). Le fichier en cours d'analyse se termine."""
+    _require_gapscan_available()
+    mediainfo_scan_runner.set_paused(True)
+    return mediainfo_scan_runner.status()
+
+
+@app.post("/gapscan/mediainfo/resume", dependencies=[Depends(require_token)])
+def gapscan_mediainfo_resume() -> dict[str, Any]:
+    _require_gapscan_available()
+    mediainfo_scan_runner.set_paused(False)
+    return mediainfo_scan_runner.status()
 
 
 @app.post("/gapscan/library/refresh", dependencies=[Depends(require_token)])

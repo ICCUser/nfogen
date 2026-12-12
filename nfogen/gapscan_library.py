@@ -94,6 +94,12 @@ class LibraryItem:
     # contrairement a `local_paths` (resultat du dernier scan). Sert a
     # l'analyse MediaInfo de fond (mediainfo_scan_runner.py).
     file_paths: list[str] = field(default_factory=list)
+    # Etat de l'analyse MediaInfo (calcule a la lecture par l'API depuis le
+    # cache, jamais persiste avec l'inventaire) : None | "analyzed" |
+    # "pending" | "stale" | "error", et nombre de fichiers analyses / total.
+    mediainfo_state: Optional[str] = None
+    mediainfo_done: int = 0
+    mediainfo_total: int = 0
 
 
 @dataclass

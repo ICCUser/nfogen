@@ -3473,3 +3473,136 @@ def test_cancel_task_logs_runner_status_failure_at_debug(reload_api, monkeypatch
         assert not any("SECRET-XYZ" in r.getMessage() for r in records)
     finally:
         gate.set()
+
+
+# --------------------------------------------------------------------------- #
+# Cache MediaInfo : etat par ligne de la Bibliotheque et pilotage de l'analyse
+# --------------------------------------------------------------------------- #
+def _mi_item(key: str, paths: list[str], media_type: str = "movie") -> LibraryItem:
+    return LibraryItem(
+        media_type=media_type, title=key, year=2000, season_number=1 if media_type == "series" else None,
+        imdb_id=None, tvdb_id=None, tmdb_id=None, genres=[], added_at=None,
+        local_quality=ReleaseQuality(raw="x"), radarr_movie_id=1, sonarr_series_id=None,
+        already_processed=False, last_processed_at=None, key=key, file_paths=paths,
+    )
+
+
+def _mi_store(path: str) -> None:
+    from nfogen import mediainfo_cache
+    from nfogen.mediainfo_cache import Fingerprint
+
+    name = path.rsplit("/", 1)[-1]
+    mediainfo_cache.store(path, Fingerprint(name, 1, 1), scan_mode="quick", xml="<x/>", text="T", summary={})
+
+
+def _mi_client(reload_api, items):
+    mod = reload_api(NFOGEN_API_TOKEN=None, NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y")
+    mod.library_inventory_store.save(items, synced_at=1700000000.0)
+    return mod, TestClient(mod.app)
+
+
+def test_library_items_expose_mediainfo_state(reload_api):
+    _mi_store("/m/a.mkv")
+    _, client = _mi_client(reload_api, [_mi_item("a", ["/m/a.mkv"]), _mi_item("b", [])])
+    items = {i["key"]: i for i in client.get("/gapscan/library").json()["items"]}
+    assert (items["a"]["mediainfo_state"], items["a"]["mediainfo_done"], items["a"]["mediainfo_total"]) == (
+        "analyzed", 1, 1)
+    assert items["b"]["mediainfo_state"] is None
+    assert items["b"]["mediainfo_total"] == 0
+
+
+def test_library_season_partial_is_pending_with_counts(reload_api):
+    paths = [f"/s/e{i}.mkv" for i in range(10)]
+    for p in paths[:8]:
+        _mi_store(p)
+    _, client = _mi_client(reload_api, [_mi_item("s", paths, "series")])
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert (item["mediainfo_state"], item["mediainfo_done"], item["mediainfo_total"]) == ("pending", 8, 10)
+
+
+def test_library_state_error_and_stale_take_precedence(reload_api):
+    from nfogen import mediainfo_cache
+    from nfogen.mediainfo_cache import Fingerprint
+
+    _mi_store("/s/ok.mkv")
+    mediainfo_cache.mark_error("/s/bad.mkv", Fingerprint("bad.mkv", 1, 1), "echec")
+    _mi_store("/m/old.mkv")
+    mediainfo_cache.lookup("/m/old.mkv", Fingerprint("old.mkv", 2, 2))  # empreinte changee
+    _, client = _mi_client(reload_api, [
+        _mi_item("err", ["/s/ok.mkv", "/s/bad.mkv"], "series"), _mi_item("old", ["/m/old.mkv"]),
+    ])
+    items = {i["key"]: i for i in client.get("/gapscan/library").json()["items"]}
+    assert items["err"]["mediainfo_state"] == "error"
+    assert items["old"]["mediainfo_state"] == "stale"
+
+
+def test_library_filter_mediainfo_analyzed_excludes_partial(reload_api):
+    _mi_store("/m/a.mkv")
+    _mi_store("/s/e1.mkv")
+    _, client = _mi_client(reload_api, [
+        _mi_item("a", ["/m/a.mkv"]), _mi_item("s", ["/s/e1.mkv", "/s/e2.mkv"], "series"), _mi_item("n", []),
+    ])
+    keys = [i["key"] for i in client.get("/gapscan/library", params={"mediainfo": "analyzed"}).json()["items"]]
+    assert keys == ["a"]
+    keys = [i["key"] for i in client.get("/gapscan/library", params={"mediainfo": "pending"}).json()["items"]]
+    assert keys == ["s"]
+    assert client.get("/gapscan/library", params={"mediainfo": "nope"}).status_code == 422
+
+
+def test_library_never_stats_files(reload_api, monkeypatch):
+    import os
+
+    _, client = _mi_client(reload_api, [_mi_item("a", ["/m/a.mkv"])])
+
+    real_stat = os.stat
+    touched: list[str] = []
+
+    def guarded_stat(path, *a, **k):
+        if str(path).replace("\\", "/").startswith("/m/"):
+            touched.append(str(path))
+        return real_stat(path, *a, **k)
+
+    monkeypatch.setattr(os, "stat", guarded_stat)
+    resp = client.get("/gapscan/library")
+    monkeypatch.setattr(os, "stat", real_stat)
+    assert resp.status_code == 200
+    assert touched == []
+
+
+def test_analyze_endpoint_queues_keys(reload_api, tmp_path):
+    f = tmp_path / "a.mkv"
+    f.write_bytes(b"x")
+    mod, client = _mi_client(reload_api, [_mi_item("a", [str(f)]), _mi_item("b", [])])
+    resp = client.post("/gapscan/mediainfo/analyze", json={"keys": ["a", "b", "inconnue"]})
+    assert resp.status_code == 200
+    assert resp.json() == {"queued": 1}
+    assert mod.mediainfo_scan_runner.status()["queued"] == 1
+    assert client.post("/gapscan/mediainfo/analyze", json={"keys": []}).status_code == 422
+
+
+def test_mediainfo_status_and_pause_resume_endpoints(reload_api):
+    _, client = _mi_client(reload_api, [])
+    assert client.get("/gapscan/mediainfo/status").json()["state"] == "idle"
+    paused = client.post("/gapscan/mediainfo/pause").json()
+    assert (paused["state"], paused["pause_reason"]) == ("paused", "manual")
+    assert client.post("/gapscan/mediainfo/resume").json()["state"] == "idle"
+
+
+def test_mediainfo_endpoints_require_token(reload_api):
+    mod = reload_api(NFOGEN_API_TOKEN="secret123")
+    client = TestClient(mod.app)
+    assert client.get("/gapscan/mediainfo/status").status_code == 401
+    assert client.post("/gapscan/mediainfo/pause").status_code == 401
+    assert client.post("/gapscan/mediainfo/resume").status_code == 401
+    assert client.post("/gapscan/mediainfo/analyze", json={"keys": ["a"]}).status_code == 401
+
+
+def test_mediainfo_scan_task_is_not_cancellable(reload_api):
+    from nfogen import task_manager
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+    with task_manager.track("mediainfo_scan", "Analyse MediaInfo") as handle:
+        task = client.get("/tasks").json()["active"][0]
+        assert task["cancellable"] is False
+        assert client.post(f"/tasks/{handle.id}/cancel").status_code == 409
