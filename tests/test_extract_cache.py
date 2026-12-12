@@ -304,8 +304,9 @@ def test_analyze_file_stores_facts(tmp_path, fake_mediainfo):
         "video_format": "HEVC", "width": 1920, "height": 800, "video_bit_rate": 4_500_000,
         "encoder": "x265 - core 199", "reencoded": True, "container": "MKV",
         "hdr_format": "Dolby Vision, Version 1.0, Profile 8.1", "dv_profile": 8,
-        "audio": [{"language": "fr", "channels": 6, "codec": "E-AC-3"},
-                  {"language": None, "channels": 2, "codec": "AAC"}],
+        "overall_bit_rate": None,
+        "audio": [{"language": "fr", "channels": 6, "codec": "E-AC-3", "bit_rate": None},
+                  {"language": None, "channels": 2, "codec": "AAC", "bit_rate": None}],
         "subtitles": [{"language": "fr", "forced": True}, {"language": "en", "forced": False}],
     }
 
@@ -315,7 +316,7 @@ def test_facts_without_dv_or_video(tmp_path):
     assert facts["dv_profile"] is None
     assert facts["video_format"] is None and facts["width"] is None
     assert facts["container"] == "MP4"
-    assert facts["audio"] == [{"language": "en", "channels": None, "codec": "AAC"}]
+    assert facts["audio"] == [{"language": "en", "channels": None, "codec": "AAC", "bit_rate": None}]
 
 
 def test_facts_for_paths_skips_error_and_stale(tmp_path):
@@ -336,3 +337,53 @@ def test_facts_missing_listed_and_set():
     mediainfo_cache.set_facts("/old.mkv", {"k": 1})
     assert mediainfo_cache.paths_missing_facts(10) == []
     assert mediainfo_cache.facts_for_paths(["/old.mkv"]) == {"/old.mkv": {"k": 1}}
+
+
+def _partial_quick() -> _MI:
+    return _MI([
+        _Track("General", duration=2_575_978, overall_bit_rate=3_901_434),
+        _Track("Video", bit_rate=None, frame_rate="23.976", height=1080, width=1920, format="HEVC"),
+        _Track("Audio", language="fr", format="AAC", channel_s=2, bit_rate=None),
+        _Track("Audio", language="en", format="AC-3", channel_s=6, bit_rate=384_000),
+    ])
+
+
+def test_background_never_reads_the_whole_file(tmp_path, fake_mediainfo):
+    fake = fake_mediainfo(quick=_partial_quick(), full=_complete())
+    mkv = _video(tmp_path)
+    entry = extract.analyze_file(mkv, background=True)
+    assert fake.speeds("xml") == [0.5]
+    assert entry.scan_mode == "partial"
+    extract.analyze_file(mkv, background=True)
+    assert fake.speeds("xml") == [0.5]  # deja en cache
+
+
+def test_requested_background_analysis_still_reads_the_whole_file(tmp_path, fake_mediainfo):
+    fake = fake_mediainfo(quick=_partial_quick(), full=_complete())
+    mkv = _video(tmp_path)
+    entry = extract.analyze_file(mkv, force=True, background=True)
+    assert fake.speeds("xml") == [0.5, 1.0]
+    assert entry.scan_mode == "full"
+
+
+def test_foreground_completes_a_partial_analysis(tmp_path, fake_mediainfo):
+    fake = fake_mediainfo(quick=_partial_quick(), full=_complete())
+    mkv = _video(tmp_path)
+    extract.analyze_file(mkv, background=True)
+    meta = extract.extract_video_metadata(mkv)
+    assert meta["video_bit_rate"] == 8_000_000
+    assert fake.speeds("xml") == [0.5, 1.0]  # directement l'analyse complete
+    entry = mediainfo_cache.lookup(str(mkv), mediainfo_cache.fingerprint_of(mkv))
+    assert entry.scan_mode == "full"
+    text = extract.extract_video_text(mkv)
+    assert text and fake.speeds("text") == [1.0]
+
+
+def test_partial_facts_keep_total_and_audio_bit_rates(tmp_path, fake_mediainfo):
+    fake_mediainfo(quick=_partial_quick(), full=_complete())
+    mkv = _video(tmp_path)
+    extract.analyze_file(mkv, background=True)
+    facts = mediainfo_cache.facts_for_paths([str(mkv)])[str(mkv)]
+    assert facts["video_bit_rate"] is None
+    assert facts["overall_bit_rate"] == 3_901_434
+    assert [a["bit_rate"] for a in facts["audio"]] == [None, 384_000]

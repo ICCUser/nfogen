@@ -65,7 +65,7 @@ def _reduce_complete_name(text: str, source: Path) -> str:
     return _COMPLETE_NAME_RE.sub(lambda m: f"{m.group(1)}{source.name}", text, count=1)
 
 
-def _choose_xml(path: str) -> tuple[str, str]:
+def _choose_xml(path: str, *, allow_full: bool = True, quick: bool = True) -> tuple[str, str]:
     """Analyse RAPIDE d'abord (parse_speed=0.5, defaut pymediainfo), puis
     COMPLETE (1.0) seulement si la piste video n'a pas encore son debit et
     sa frequence d'images, ou si l'analyse rapide echoue (mode moins robuste
@@ -73,13 +73,22 @@ def _choose_xml(path: str) -> tuple[str, str]:
     audio n'a pas de "Bit rate" video en analyse partielle, alors que C411
     lit ce champ dans le .nfo ; forcer l'analyse complete a chaque fois
     relisait en revanche chaque fichier en entier (plusieurs minutes sur un
-    NAS). Renvoie (xml, "quick" | "full")."""
-    try:
-        xml = _parse_xml(path, 0.5)
-        if not _needs_full_scan(_mediainfo_from_xml(xml)):
-            return xml, "quick"
-    except Exception:
-        pass
+    NAS). Renvoie (xml, "quick" | "full" | "partial").
+
+    `allow_full=False` (analyse de fond) : une analyse rapide incomplete est
+    gardee telle quelle ("partial") ; la conformite encadre alors le debit
+    video avec le debit total du fichier. Seul un echec de l'analyse rapide
+    passe encore a l'analyse complete. `quick=False` : directement l'analyse
+    complete (completer une analyse "partial")."""
+    if quick:
+        try:
+            xml = _parse_xml(path, 0.5)
+            if not _needs_full_scan(_mediainfo_from_xml(xml)):
+                return xml, "quick"
+            if not allow_full:
+                return xml, "partial"
+        except Exception:
+            pass
     return _parse_xml(path, 1.0), "full"
 
 
@@ -108,9 +117,11 @@ def _text_speed(scan_mode: str) -> float:
     return 1.0 if scan_mode == "full" else 0.5
 
 
-def _fresh_analysis(source: Path, need_text: bool) -> mediainfo_cache.Entry:
+def _fresh_analysis(
+    source: Path, need_text: bool, *, allow_full: bool = True, quick: bool = True,
+) -> mediainfo_cache.Entry:
     path = str(source)
-    xml, mode = _choose_xml(path)
+    xml, mode = _choose_xml(path, allow_full=allow_full, quick=quick)
     text = _parse_text(path, _text_speed(mode), False) if need_text else None
     return mediainfo_cache.Entry(
         path=path, fingerprint=mediainfo_cache.Fingerprint(source.name, -1, -1),
@@ -130,14 +141,21 @@ def analyze_file(
     `need_text` : produit aussi la sortie texte (.nfo). Sans lui, seule
     l'analyse structuree est faite : l'apercu ne paie pas une deuxieme
     lecture du fichier ; le texte est produit a la premiere demande, a la
-    meme vitesse que l'analyse retenue, puis conserve."""
+    meme vitesse que l'analyse retenue, puis conserve.
+
+    L'analyse de fond non demandee (`background` sans `force`) ne relit
+    jamais un fichier en entier : sans debit video en analyse rapide, elle
+    garde une analyse "partial". Toute autre analyse la complete."""
     source = Path(source)
     path = str(source)
     fp = mediainfo_cache.fingerprint_of(source)
     guard = contextlib.nullcontext() if background else mediainfo_cache.foreground()
+    allow_full = force or not background
+    complete_partial = False
     if fp is not None and not force:
         cached = mediainfo_cache.lookup(path, fp)
-        if cached is not None:
+        complete_partial = cached is not None and cached.scan_mode == "partial" and allow_full
+        if cached is not None and not complete_partial:
             if cached.text is not None or not need_text:
                 return cached
             with guard:
@@ -146,7 +164,7 @@ def analyze_file(
             return replace(cached, text=text)
     with guard:
         try:
-            entry = _fresh_analysis(source, need_text)
+            entry = _fresh_analysis(source, need_text, allow_full=allow_full, quick=not complete_partial)
         except Exception as exc:
             if fp is not None:
                 mediainfo_cache.mark_error(
@@ -212,6 +230,7 @@ def facts_from_mediainfo(mi: Any, source: Path) -> dict[str, Any]:
     """Faits techniques utiles a la conformite tracker (nfogen/conformity.py),
     stockes avec l'analyse. Une valeur absente reste None (jamais devinee)."""
     video = next((t for t in mi.tracks if t.track_type == "Video"), None)
+    general = next((t for t in mi.tracks if t.track_type == "General"), None)
     dv_match = _DV_PROFILE.search(str(getattr(video, "hdr_format_profile", None) or "")) if video else None
 
     def v(name: str) -> Any:
@@ -222,13 +241,17 @@ def facts_from_mediainfo(mi: Any, source: Path) -> dict[str, Any]:
         "width": _int(v("width")),
         "height": _int(v("height")),
         "video_bit_rate": _int(v("bit_rate")),
+        # Debit total (taille / duree) : borne haute du debit video quand
+        # l'analyse rapide ne donne pas ce dernier (voir conformity.py).
+        "overall_bit_rate": _int(getattr(general, "overall_bit_rate", None)) if general is not None else None,
         "encoder": v("writing_library") or v("encoded_library_name") or None,
         "reencoded": bool(v("encoding_settings")),
         "container": source.suffix.lstrip(".").upper() or None,
         "hdr_format": v("hdr_format") or None,
         "dv_profile": int(dv_match.group(1)) if dv_match else None,
         "audio": [
-            {"language": t.language or None, "channels": _int(t.channel_s), "codec": t.format or None}
+            {"language": t.language or None, "channels": _int(t.channel_s), "codec": t.format or None,
+             "bit_rate": _int(t.bit_rate)}
             for t in mi.tracks if t.track_type == "Audio"
         ],
         "subtitles": [

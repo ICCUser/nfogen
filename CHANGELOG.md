@@ -9,6 +9,16 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Modifié
+
+- L'analyse MediaInfo de fond ne relit plus un fichier en entier quand
+  l'analyse rapide ne donne pas le débit vidéo : le fichier reste marqué
+  « partiel » et la conformité C411 encadre ce débit avec le débit total
+  du fichier (refus si le total est déjà sous le minimum, « non vérifié »
+  si l'encadrement ne tranche pas). « Analyser » et la mise en scène d'un
+  upload font toujours l'analyse complète. Sur un partage réseau lent, la
+  file de fond avance plusieurs fois plus vite.
+
 ## [2.4.0] - 2026-12-12
 
 ### Corrigé

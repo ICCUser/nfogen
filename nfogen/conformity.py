@@ -35,6 +35,21 @@ _CODEC_LABELS = {
 _RESOLUTION_LABELS = {"2160": "2160p", "1080": "1080p", "720": "720p", "sd": "SD"}
 _MAX_REASONS = 5
 
+# Plafond du debit d'une piste audio dont MediaInfo ne donne pas le debit en
+# analyse rapide (codecs a debit variable, ou constant mais non lu) :
+# (stereo ou moins, multicanal), en b/s. Un codec absent de la table (sans
+# perte notamment) n'a pas de plafond utile : le debit video reste a mesurer.
+_AUDIO_CAPS = {
+    "AAC": (320_000, 768_000),
+    "OPUS": (320_000, 768_000),
+    "VORBIS": (320_000, 768_000),
+    "MPEG AUDIO": (320_000, 320_000),
+    "AC-3": (640_000, 640_000),
+    "E-AC-3": (1_664_000, 1_664_000),
+}
+_SUBTITLE_RESERVE = 100_000  # b/s par piste de sous-titres (PGS compris)
+_CONTAINER_SHARE = 0.02  # part du debit total laissee au conteneur
+
 
 @dataclass(frozen=True)
 class FileVerdict:
@@ -93,6 +108,52 @@ def _kbps(n: int) -> str:
     return f"{n:,}".replace(",", " ")
 
 
+def _video_bit_rate_floor(facts: dict[str, Any]) -> Optional[float]:
+    """Borne basse du debit video quand MediaInfo ne le donne pas : debit
+    total du fichier, moins le conteneur, les sous-titres et l'audio (debit
+    lu, sinon plafond du codec). None si une piste audio n'a ni debit ni
+    plafond."""
+    overall = facts.get("overall_bit_rate")
+    if not overall:
+        return None
+    floor = overall * (1 - _CONTAINER_SHARE) - _SUBTITLE_RESERVE * len(facts.get("subtitles") or [])
+    for track in facts.get("audio") or []:
+        if track.get("bit_rate"):
+            floor -= track["bit_rate"]
+            continue
+        caps = _AUDIO_CAPS.get(str(track.get("codec") or "").strip().upper())
+        if caps is None:
+            return None
+        floor -= caps[0] if (track.get("channels") or 2) <= 2 else caps[1]
+    return floor
+
+
+def _check_bit_rate(facts: dict[str, Any], minimum: int, label: str, out: dict[str, list[str]]) -> None:
+    bit_rate = facts.get("video_bit_rate")
+    if bit_rate:
+        if round(bit_rate / 1000) < minimum:
+            out["refusals"].append(
+                f"Débit vidéo {_kbps(round(bit_rate / 1000))} kb/s < {_kbps(minimum)} kb/s minimum ({label})"
+            )
+        return
+    # Analyse rapide sans debit video : encadre par le debit total du fichier.
+    overall = facts.get("overall_bit_rate")
+    if not overall:
+        out["unverified"].append("Débit vidéo absent de MediaInfo")
+        return
+    if round(overall / 1000) < minimum:
+        out["refusals"].append(
+            f"Débit vidéo < {_kbps(minimum)} kb/s minimum ({label}) : "
+            f"débit total du fichier {_kbps(round(overall / 1000))} kb/s"
+        )
+        return
+    floor = _video_bit_rate_floor(facts)
+    if floor is None or floor / 1000 < minimum:
+        out["unverified"].append(
+            "Débit vidéo non mesuré par l'analyse rapide : « Analyser » le mesure"
+        )
+
+
 def _language_tag(language: Optional[str], codes: dict[str, str]) -> Optional[str]:
     if not language:
         return None
@@ -131,14 +192,8 @@ def _check_video(facts: dict[str, Any], quality: Optional[ReleaseQuality], rules
     res = resolution_class(facts.get("width"), facts.get("height"))
     minimum = ((rules.get("min_video_bitrate_kbps") or {}).get(res or "") or {}).get(family or "")
     if minimum and source not in {s.upper() for s in rules.get("bitrate_exempt_sources", [])}:
-        bit_rate = facts.get("video_bit_rate")
-        if not bit_rate:
-            out["unverified"].append("Débit vidéo absent de MediaInfo")
-        elif round(bit_rate / 1000) < minimum:
-            out["refusals"].append(
-                f"Débit vidéo {_kbps(round(bit_rate / 1000))} kb/s < {_kbps(minimum)} kb/s minimum "
-                f"({_CODEC_LABELS.get(family or '', fmt)} {_RESOLUTION_LABELS[res or 'sd']})"
-            )
+        label = f"{_CODEC_LABELS.get(family or '', fmt)} {_RESOLUTION_LABELS[res or 'sd']}"
+        _check_bit_rate(facts, minimum, label, out)
 
     hdr = str(facts.get("hdr_format") or "")
     if "DOLBY VISION" in hdr.upper() and facts.get("reencoded"):

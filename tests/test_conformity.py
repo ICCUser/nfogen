@@ -224,3 +224,49 @@ def test_regional_french_subtitle_tag_counts():
     v = check_file(_facts(audio=[{"language": "ja", "channels": 2, "codec": "AAC"}],
                           subs=[{"language": "fr-FR", "forced": False}]), _q("WEB-DL"), RULES)
     assert v.status == "conforme"
+
+
+def _partial(overall: int, audio: list[dict[str, Any]], subs: Optional[list[dict[str, Any]]] = None):
+    facts = _facts(br=None, audio=audio, subs=subs)
+    facts["overall_bit_rate"] = overall
+    return facts
+
+
+_AAC = {"language": "fr", "channels": 2, "codec": "AAC", "bit_rate": None}
+
+
+def test_total_bitrate_below_minimum_refused_without_video_bitrate():
+    v = check_file(_partial(1_000_000, [_AAC]), _q("BLURAY"), RULES)
+    assert v.status == "non_conforme"
+    assert "Débit vidéo < 1 200 kb/s minimum (x265 1080p) : débit total du fichier 1 000 kb/s" in v.refusals
+
+
+def test_total_bitrate_well_above_minimum_passes_without_video_bitrate():
+    v = check_file(_partial(4_000_000, [_AAC]), _q("BLURAY"), RULES)
+    assert v.status == "conforme"
+    assert not any("ébit" in u for u in v.unverified)
+
+
+def test_total_bitrate_near_minimum_asks_for_full_analysis():
+    v = check_file(_partial(1_500_000, [_AAC]), _q("BLURAY"), RULES)
+    assert v.status == "conforme"
+    assert any("Analyser" in u for u in v.unverified)
+
+
+def test_lossless_audio_without_bitrate_cannot_bound_video():
+    flac = {"language": "fr", "channels": 2, "codec": "FLAC", "bit_rate": None}
+    v = check_file(_partial(4_000_000, [flac]), _q("BLURAY"), RULES)
+    assert any("Analyser" in u for u in v.unverified)
+
+
+def test_known_audio_bitrate_used_for_the_bound():
+    truehd = {"language": "fr", "channels": 8, "codec": "MLP FBA", "bit_rate": 500_000}
+    v = check_file(_partial(2_000_000, [truehd]), _q("BLURAY"), RULES)
+    assert not any("ébit" in u for u in v.unverified)
+
+
+def test_subtitle_tracks_reserved_in_the_bound():
+    assert not check_file(_partial(1_700_000, [_AAC]), _q("BLURAY"), RULES).unverified
+    subs = [{"language": "fr", "forced": False}, {"language": "en", "forced": False}]
+    v = check_file(_partial(1_700_000, [_AAC], subs), _q("BLURAY"), RULES)
+    assert any("Analyser" in u for u in v.unverified)

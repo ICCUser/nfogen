@@ -553,6 +553,10 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
   analysé une fois, en tâche de fond, et le résultat est gardé en base :
   l'aperçu devient quasi immédiat sur un fichier déjà analysé (le texte
   du .nfo, lui, est produit à la première mise en scène, puis gardé).
+  L'analyse de fond reste rapide : elle ne relit jamais un fichier en
+  entier. Quand elle ne trouve pas le débit vidéo (fréquent sur les
+  encodages à qualité constante), la conformité l'encadre avec le débit
+  total du fichier ; « Analyser » ou la mise en scène le mesurent.
   L'analyse se met en pause d'elle-même pendant un upload et peut être
   suspendue depuis la page « Tâches » ; « Analyser » sur une sélection la
   fait passer en premier, et la demande survit à un redémarrage.
@@ -582,7 +586,8 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
   Vision réencodé en profil 8. Les raisons apparaissent au survol, avec
   la valeur mesurée et le seuil. Le calcul se fait depuis les analyses
   MediaInfo en base (aucune lecture de fichier, aucune requête tracker) ;
-  une donnée absente de MediaInfo n'entraîne jamais de refus. L'aperçu
+  une donnée absente de MediaInfo n'entraîne jamais de refus (seule
+  exception : un débit total du fichier déjà sous le minimum vidéo). L'aperçu
   d'upload refuse de préparer l'envoi d'un fichier non conforme (un pack
   entier si un seul épisode l'est), et l'envoi le refuse aussi côté
   serveur. Seuils et listes modifiables dans la section
