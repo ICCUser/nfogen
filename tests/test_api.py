@@ -3638,6 +3638,20 @@ def test_library_conformity_unreadable_facts_are_unknown(reload_api):
     assert client.get("/gapscan/library").json()["items"][0]["conformity_state"] == "inconnu"
 
 
+def test_library_conformity_webdl_exemption_from_arr_quality(reload_api):
+    """Sans nom de release d'origine, la source vient de la qualite *arr."""
+    from dataclasses import replace
+
+    _conf_store("/m/web.mkv", _conf_facts(980_000))
+    _conf_store("/m/rip.mkv", _conf_facts(980_000))
+    web = replace(_mi_item("web", ["/m/web.mkv"]), arr_quality="WEBDL-1080p")
+    rip = replace(_mi_item("rip", ["/m/rip.mkv"]), arr_quality="WEBRip-1080p")
+    _, client = _mi_client(reload_api, [web, rip])
+    items = {i["key"]: i for i in client.get("/gapscan/library").json()["items"]}
+    assert items["web"]["conformity_state"] == "conforme"
+    assert items["rip"]["conformity_state"] == "non_conforme"
+
+
 def test_library_conformity_no_stat(reload_api, monkeypatch):
     import os
 

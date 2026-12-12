@@ -329,3 +329,11 @@ def test_runner_backfills_facts_from_xml_without_reading_file(tmp_path, monkeypa
     assert seen == ["<stored/>"]
     assert mediainfo_cache.facts_for_paths([c]) == {c: {"from": "<stored/>"}}
     assert runner.step() == "idle"
+
+
+def test_facts_backfill_does_not_wait_between_batches():
+    """Le rattrapage des faits (XML seulement, sans lecture de fichier) enchaine
+    ses lots sans l'attente d'inactivite d'une minute."""
+    assert runner._wait_after("facts") is None
+    assert runner._wait_after("analyzed") is None
+    assert runner._wait_after("idle") == runner._IDLE_WAIT_SECONDS

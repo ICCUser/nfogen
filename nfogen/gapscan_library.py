@@ -109,6 +109,9 @@ class LibraryItem:
     conformity_ok: int = 0
     conformity_total: int = 0
     conformity_reasons: list[str] = field(default_factory=list)
+    # Nom de qualite Radarr/Sonarr ("WEBDL-1080p"), garde tel quel : source de
+    # repli pour la conformite quand le nom de release d'origine est absent.
+    arr_quality: Optional[str] = None
 
 
 @dataclass
@@ -345,7 +348,7 @@ def list_library(
                     media_type="movie", title=movie.title, year=movie.year, season_number=None,
                     imdb_id=movie.imdb_id, tvdb_id=None, tmdb_id=tmdb_id,
                     genres=movie.genres, added_at=movie.added_at,
-                    local_quality=movie_quality,
+                    local_quality=movie_quality, arr_quality=movie.quality_name,
                     radarr_movie_id=movie.movie_id, sonarr_series_id=None,
                     already_processed=proc_key is not None and upload_history_store.is_processed(proc_key),
                     last_processed_at=upload_history_store.last_processed_at(proc_key) if proc_key else None,
@@ -379,7 +382,7 @@ def list_library(
                     tvdb_id=season.tvdb_id,
                     tmdb_id=str(season.tmdb_id) if season.tmdb_id else None,
                     genres=season.genres, added_at=season.added_at,
-                    local_quality=season_quality,
+                    local_quality=season_quality, arr_quality=season.quality_name,
                     radarr_movie_id=None, sonarr_series_id=season.series_id,
                     already_processed=proc_key is not None and upload_history_store.is_processed(proc_key),
                     last_processed_at=upload_history_store.last_processed_at(proc_key) if proc_key else None,

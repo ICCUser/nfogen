@@ -326,6 +326,18 @@ def step() -> str:
     return "analyzed"
 
 
+def _wait_after(outcome: str) -> Optional[float]:
+    """Attente apres une decision de `step()` ; None = enchainer aussitot
+    (analyse, ou rattrapage des faits depuis le XML stocke)."""
+    if outcome in ("analyzed", "facts"):
+        return None
+    if outcome == "revalidated":
+        return _REVALIDATE_INTERVAL_SECONDS
+    if outcome == "paused":
+        return _MANUAL_WAIT_SECONDS if mediainfo_cache.is_paused() else _BUSY_WAIT_SECONDS
+    return _IDLE_WAIT_SECONDS
+
+
 def _loop() -> None:
     while not _stop.is_set():
         try:
@@ -333,15 +345,12 @@ def _loop() -> None:
         except Exception as exc:  # jamais fatal pour le thread
             logger.warning("Analyse MediaInfo de fond : erreur inattendue (%s)", type(exc).__name__)
             outcome = "idle"
-        if outcome == "analyzed":
+        wait = _wait_after(outcome)
+        if wait is None:
             continue
         if outcome == "revalidated":
-            _stop.wait(_REVALIDATE_INTERVAL_SECONDS)
+            _stop.wait(wait)
             continue
-        if outcome == "paused":
-            wait = _MANUAL_WAIT_SECONDS if mediainfo_cache.is_paused() else _BUSY_WAIT_SECONDS
-        else:
-            wait = _IDLE_WAIT_SECONDS
         _wake.wait(wait)
         _wake.clear()
 

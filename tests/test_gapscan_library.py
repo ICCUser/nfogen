@@ -562,3 +562,19 @@ def test_apply_scan_results_keeps_file_paths():
                             remote_path="/m/Movie.mkv")
     items = gapscan_library.list_library(radarr=_FakeRadarr([movie]), sonarr=None)
     assert gapscan_library.apply_scan_results(items, [])[0].file_paths == ["/m/Movie.mkv"]
+
+
+def test_list_library_keeps_arr_quality_name():
+    """La qualite Radarr/Sonarr ("WEBDL-1080p") est gardee telle quelle : elle
+    sert a la conformite (exemption de debit d'un WEB-DL) quand le nom de
+    release d'origine n'a pas ete conserve."""
+    movie = RadarrMovieFile(
+        movie_id=1, title="Movie", year=2020, imdb_id="tt001", tmdb_id=1, quality_name="WEBDL-1080p",
+    )
+    season = SonarrSeasonFile(
+        series_id=7, title="Show", year=2019, tvdb_id=99, imdb_id=None,
+        season_number=1, episode_file_count=10, quality_name="Bluray-1080p",
+    )
+    items = gapscan_library.list_library(radarr=_FakeRadarr([movie]), sonarr=_FakeSonarr([season]))
+    assert next(i for i in items if i.media_type == "movie").arr_quality == "WEBDL-1080p"
+    assert next(i for i in items if i.media_type == "series").arr_quality == "Bluray-1080p"

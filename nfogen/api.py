@@ -51,6 +51,7 @@ from pydantic import BaseModel, Field
 from . import __version__, accounts, conformity, db, engine, profile_store, task_manager, tracker_pacer
 from .accounts import AccountsError
 from .profile_store import ProfileStoreError
+from .quality import parse_release_name
 from .tracker_pacer import TrackerBusy
 
 # GapScan : extra optionnel (pip install nfogen[gapscan]), pas une
@@ -1228,9 +1229,11 @@ def _apply_conformity(items: list[Any], profile: str) -> list[Any]:
         if not paths:
             out.append(item)
             continue
+        quality = item.local_quality
+        if not quality.source and item.arr_quality:
+            quality = parse_release_name(item.arr_quality)
         verdicts = [
-            conformity.check_file(facts[p], item.local_quality, rules) if facts.get(p) else None
-            for p in paths
+            conformity.check_file(facts[p], quality, rules) if facts.get(p) else None for p in paths
         ]
         title = conformity.aggregate(verdicts)
         out.append(replace(
