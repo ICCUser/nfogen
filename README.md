@@ -54,6 +54,28 @@ Mise à jour (remplace le code, garde le token API et les profils utilisateur) :
 sudo ./scripts/update.sh
 ```
 
+**Où va quoi.** Le dossier cloné ne sert que de source : `install.sh` en
+copie le code dans `/opt/nfogen`, que le service exécute (propriété de
+root, lecture seule pour le compte `nfogen`). Gardez ce clone : c'est lui
+que `update.sh` met à jour (`git pull`) avant de relancer l'installation.
+
+| Dossier | Contenu | Touché par une mise à jour ? |
+|---|---|---|
+| clone (ex. `~/nfogen`) | source Git | oui (`git pull`) |
+| `/opt/nfogen` | code exécuté, venv, frontend construit | remplacé |
+| `/etc/nfogen/nfogen.env` | configuration, token API (`0600`) | jamais |
+| `/var/lib/nfogen` | base `nfogen.db`, profils, comptes, staging | jamais |
+
+L'historique Git du dépôt a été réécrit le 2026-12-12 : un clone fait
+avant cette date ne peut plus être mis à jour par `git pull`. Recalez-le
+une fois (les modifications locales non poussées sont perdues), puis
+relancez `update.sh` :
+
+```bash
+git fetch origin
+git reset --hard origin/main
+```
+
 **Dossier de données.** nfogen range sa base SQLite `nfogen.db` (config
 GapScan, résultats du dernier scan, inventaire de la Bibliothèque,
 historique d'upload) et son dossier `staging/` dans `NFOGEN_DATA_DIR`

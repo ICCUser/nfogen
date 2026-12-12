@@ -136,7 +136,7 @@ mkdir -p "${INSTALL_DIR}"
 rsync -a --delete \
     --exclude ".git" --exclude ".venv" --exclude "__pycache__" --exclude "*.egg-info" \
     --exclude ".pytest_cache" --exclude ".ruff_cache" --exclude "node_modules" --exclude "dist" \
-    --exclude "tests/Video test" \
+    --exclude "tests" --exclude ".github" --exclude ".vscode" \
     "${REPO_DIR}/" "${INSTALL_DIR}/"
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}"
 
@@ -155,6 +155,14 @@ run_as_nfogen "${INSTALL_DIR}/.venv/bin/pip" install --no-cache-dir "${INSTALL_D
 echo "==> Build du frontend (npm ci && npm run build)"
 run_as_nfogen npm --prefix "${INSTALL_DIR}/frontend" ci
 run_as_nfogen npm --prefix "${INSTALL_DIR}/frontend" run build
+
+# Une fois le venv et le frontend construits (en ${SERVICE_USER}, jamais en
+# root : les scripts pip/npm ne tournent pas avec les droits root), le code
+# repasse a root et devient lecture seule pour le service : un processus
+# ${SERVICE_USER} compromis ne peut pas modifier le code qu'il execute.
+echo "==> Code applicatif en lecture seule pour ${SERVICE_USER}"
+chown -R root:root "${INSTALL_DIR}"
+chmod -R go-w "${INSTALL_DIR}"
 
 echo "==> Configuration (${CONFIG_DIR})"
 mkdir -p "${CONFIG_DIR}"
@@ -200,6 +208,14 @@ if [[ -n "${NFOGEN_DOMAIN}" || -n "${NFOGEN_LOCAL_TLS}" ]]; then
 fi
 chown "${SERVICE_USER}:${SERVICE_USER}" "${ENV_FILE}"
 chmod 600 "${ENV_FILE}"
+
+# Fichier des comptes nommes (hachages de mots de passe) : lisible par le
+# seul compte de service, y compris s'il a ete cree avant cette regle.
+ACCOUNTS_FILE="$(_get_env_var NFOGEN_ACCOUNTS_FILE "${ENV_FILE}")"
+if [[ -n "${ACCOUNTS_FILE}" && -f "${ACCOUNTS_FILE}" ]]; then
+    chown "${SERVICE_USER}:${SERVICE_USER}" "${ACCOUNTS_FILE}"
+    chmod 600 "${ACCOUNTS_FILE}"
+fi
 
 if [[ -n "${NFOGEN_DOMAIN}" || -n "${NFOGEN_LOCAL_TLS}" ]]; then
     echo "==> Reverse proxy TLS (Caddy)"

@@ -89,9 +89,16 @@ def _load() -> dict[str, str]:
 
 
 def _save(accounts: dict[str, str]) -> None:
+    """Ecriture atomique, fichier lisible par son seul proprietaire (0600) :
+    les hachages ne doivent pas etre lisibles par les autres comptes locaux."""
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(accounts, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(accounts, indent=2, ensure_ascii=False))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
 
 
 def list_accounts() -> list[str]:

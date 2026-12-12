@@ -1,6 +1,9 @@
 """Tests de la persistance des comptes administrateurs (`nfogen/accounts.py`)."""
 from __future__ import annotations
 
+import os
+import stat
+
 import pytest
 
 from nfogen import accounts
@@ -17,6 +20,16 @@ def test_not_configured_without_env_var(monkeypatch):
     assert accounts.authenticate("admin", "x") is False
     with pytest.raises(accounts.AccountsError):
         accounts.list_accounts()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="permissions POSIX")
+def test_accounts_file_readable_by_owner_only(tmp_path):
+    target = tmp_path / "accounts.json"
+    target.write_text("{}", encoding="utf-8")
+    target.chmod(0o644)
+    accounts.create_account("admin1", "secret123")
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert not (tmp_path / "accounts.json.tmp").exists()
 
 
 def test_create_then_authenticate():

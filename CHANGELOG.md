@@ -9,6 +9,21 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Sécurité
+
+- Le fichier des comptes nommés (`NFOGEN_ACCOUNTS_FILE`, hachages de mots
+  de passe) est écrit en `0600` et de façon atomique ; `install.sh` corrige
+  aussi les droits d'un fichier existant.
+- `install.sh` rend le code installé (`/opt/nfogen`) propriété de root et
+  en lecture seule pour le compte de service, une fois le venv et le
+  frontend construits. Les tests et fichiers d'éditeur/CI ne sont plus
+  copiés.
+
+### Documentation
+
+- README : rôle du clone et des dossiers installés, et recalage d'un clone
+  antérieur à la réécriture de l'historique du 2026-12-12.
+
 ## [2.3.0] - 2026-12-10
 
 ### Ajouté
