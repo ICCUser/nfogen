@@ -44,6 +44,50 @@
       },
       "additionalProperties": false
     },
+    "slots": {
+      "type": "object",
+      "description": "Slots du tracker (voir nfogen/slots.py) : emplacements par release, ordres de source par profil, chaine de priorite. Familles de source : remux, bdmv, iso, bd, 4kl, hdlight, webrip, webdl, hdtv, dvdrip. Codecs : h264, h265, av1, vc1. HDR : dv_hdr, hdr, dv, sdr.",
+      "properties": {
+        "doc": { "type": "string" },
+        "hdr_order": { "$ref": "#/$defs/string_list" },
+        "source_orders": { "type": "object", "additionalProperties": { "$ref": "#/$defs/string_list" } },
+        "profiles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "label": { "type": "string" },
+              "audio": { "enum": ["any", "lossy"] },
+              "max_channels": { "type": ["number", "null"] },
+              "audio_codec_order": { "$ref": "#/$defs/string_list" }
+            },
+            "required": ["audio", "audio_codec_order"],
+            "additionalProperties": false
+          }
+        },
+        "main_slots": { "$ref": "#/$defs/string_list" },
+        "special_editions": { "type": "object", "additionalProperties": { "type": "string" } },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string" },
+              "profile": { "type": "string" },
+              "resolution": { "enum": ["1080", "2160"] },
+              "families": { "$ref": "#/$defs/string_list" },
+              "codecs": { "$ref": "#/$defs/string_list" },
+              "hdr": { "enum": ["any", "hdr", "sdr"] },
+              "source_order": { "type": "string" }
+            },
+            "required": ["code", "profile", "resolution", "families", "codecs", "hdr", "source_order"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["slots", "source_orders", "profiles"],
+      "additionalProperties": false
+    },
     "string_list": { "type": "array", "items": { "type": "string" } },
     "tracker": {
       "type": "object",
@@ -143,7 +187,8 @@
           "items": { "$ref": "#/$defs/source_marker_check" }
         },
         "name_proposal": { "$ref": "#/$defs/name_proposal" },
-        "conformity": { "$ref": "#/$defs/conformity" }
+        "conformity": { "$ref": "#/$defs/conformity" },
+        "slots": { "$ref": "#/$defs/slots" }
       },
       "additionalProperties": false
     },

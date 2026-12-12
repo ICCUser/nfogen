@@ -276,6 +276,56 @@
       "min_audio_channels": 2,
       "mp3_resolutions": ["sd"],
       "dv_reencode_profiles": [8]
+    },
+    "slots": {
+      "doc": "Slots C411 (guide Catalogue & Slots, releve 2026-12-12) : 28 emplacements par release et chaine de priorite (voir nfogen/slots.py). Familles : remux, bdmv, iso, bd, 4kl, hdlight, webrip, webdl, hdtv, dvdrip. Choix reglables : 5.1 accepte en Compatibilite (max_channels null), H.264 en repli en Optimisation.",
+      "hdr_order": ["dv_hdr", "hdr", "dv", "sdr"],
+      "source_orders": {
+        "compat": ["bluray", "webdl", "hdtv", "dvdrip"],
+        "pure": ["bluray", "dvdrip"],
+        "hcopt_1080": ["bluray", "webdl", "dvdrip"],
+        "hcopt_2160": ["bluray", "webdl"],
+        "opti": ["bluray", "webdl", "dvdrip", "hdtv"],
+        "wr": ["hdlight", "webrip", "webdl"]
+      },
+      "profiles": {
+        "pure": {"label": "Home Cinéma Pure", "audio": "any", "max_channels": null, "audio_codec_order": ["eac3", "aac"]},
+        "hcopt": {"label": "Home Cinéma Optimisé", "audio": "any", "max_channels": null, "audio_codec_order": ["eac3", "aac"]},
+        "opti": {"label": "Optimisation", "audio": "lossy", "max_channels": 5.1, "audio_codec_order": ["eac3", "aac"]},
+        "compat": {"label": "Compatibilité", "audio": "lossy", "max_channels": null, "audio_codec_order": ["aac", "eac3"]}
+      },
+      "main_slots": ["COMPAT-01", "OPTI-1080-SDR-BD", "HCOPT-2160-WR-H265-HDR"],
+      "special_editions": {"UNCUT": "UNCUT", "THEATRICAL": "THEATRICAL", "EXTENDED": "EXTENDED", "DIRECTOR'S CUT": "DIRECTOR'?S[. ]CUT", "IMAX": "IMAX", "OPEN MATTE": "OPEN[. ]MATTE", "REMASTERED": "REMASTERED", "HYBRID": "HYBRID", "AD": "AD"},
+      "slots": [
+        {"code": "PURE-UHD-REMUX", "profile": "pure", "resolution": "2160", "families": ["remux"], "codecs": ["h265"], "hdr": "any", "source_order": "pure"},
+        {"code": "PURE-UHD-BDMV", "profile": "pure", "resolution": "2160", "families": ["bdmv"], "codecs": ["h265"], "hdr": "any", "source_order": "pure"},
+        {"code": "PURE-UHD-ISO", "profile": "pure", "resolution": "2160", "families": ["iso"], "codecs": ["h265"], "hdr": "any", "source_order": "pure"},
+        {"code": "PURE-BD-REMUX", "profile": "pure", "resolution": "1080", "families": ["remux"], "codecs": ["h264", "h265"], "hdr": "any", "source_order": "pure"},
+        {"code": "PURE-BD-VC1", "profile": "pure", "resolution": "1080", "families": ["remux"], "codecs": ["vc1"], "hdr": "any", "source_order": "pure"},
+        {"code": "PURE-BD-BDMV", "profile": "pure", "resolution": "1080", "families": ["bdmv"], "codecs": ["h264", "h265", "vc1"], "hdr": "any", "source_order": "pure"},
+        {"code": "PURE-BD-ISO", "profile": "pure", "resolution": "1080", "families": ["iso"], "codecs": ["h264", "h265", "vc1"], "hdr": "any", "source_order": "pure"},
+        {"code": "HCOPT-1080-BD-H265", "profile": "hcopt", "resolution": "1080", "families": ["bd", "webdl", "dvdrip"], "codecs": ["h265"], "hdr": "any", "source_order": "hcopt_1080"},
+        {"code": "HCOPT-1080-BD-AV1", "profile": "hcopt", "resolution": "1080", "families": ["bd", "webdl", "dvdrip"], "codecs": ["av1"], "hdr": "any", "source_order": "hcopt_1080"},
+        {"code": "HCOPT-1080-WR-H265", "profile": "hcopt", "resolution": "1080", "families": ["hdlight", "webrip", "webdl"], "codecs": ["h265"], "hdr": "any", "source_order": "wr"},
+        {"code": "HCOPT-1080-WR-AV1", "profile": "hcopt", "resolution": "1080", "families": ["hdlight", "webrip", "webdl"], "codecs": ["av1"], "hdr": "any", "source_order": "wr"},
+        {"code": "HCOPT-2160-BD-H265", "profile": "hcopt", "resolution": "2160", "families": ["bd", "webdl"], "codecs": ["h265"], "hdr": "any", "source_order": "hcopt_2160"},
+        {"code": "HCOPT-2160-BD-AV1", "profile": "hcopt", "resolution": "2160", "families": ["bd", "webdl"], "codecs": ["av1"], "hdr": "any", "source_order": "hcopt_2160"},
+        {"code": "HCOPT-2160-4KL-H265", "profile": "hcopt", "resolution": "2160", "families": ["4kl"], "codecs": ["h265"], "hdr": "any", "source_order": "hcopt_2160"},
+        {"code": "HCOPT-2160-4KL-AV1", "profile": "hcopt", "resolution": "2160", "families": ["4kl"], "codecs": ["av1"], "hdr": "any", "source_order": "hcopt_2160"},
+        {"code": "HCOPT-2160-WR-H265-HDR", "profile": "hcopt", "resolution": "2160", "families": ["hdlight", "webrip", "webdl"], "codecs": ["h265"], "hdr": "hdr", "source_order": "wr"},
+        {"code": "HCOPT-2160-WR-AV1-HDR", "profile": "hcopt", "resolution": "2160", "families": ["hdlight", "webrip", "webdl"], "codecs": ["av1"], "hdr": "hdr", "source_order": "wr"},
+        {"code": "HCOPT-2160-WR-H265", "profile": "hcopt", "resolution": "2160", "families": ["hdlight", "webrip", "webdl"], "codecs": ["h265"], "hdr": "sdr", "source_order": "wr"},
+        {"code": "HCOPT-2160-WR-AV1", "profile": "hcopt", "resolution": "2160", "families": ["hdlight", "webrip", "webdl"], "codecs": ["av1"], "hdr": "sdr", "source_order": "wr"},
+        {"code": "OPTI-1080-HDR", "profile": "opti", "resolution": "1080", "families": ["bd", "hdlight", "webdl", "dvdrip", "hdtv"], "codecs": ["h265", "h264"], "hdr": "hdr", "source_order": "opti"},
+        {"code": "OPTI-1080-SDR-BD", "profile": "opti", "resolution": "1080", "families": ["bd", "hdlight", "webdl", "dvdrip", "hdtv"], "codecs": ["h265", "h264"], "hdr": "sdr", "source_order": "opti"},
+        {"code": "OPTI-1080-SDR-WR", "profile": "opti", "resolution": "1080", "families": ["hdlight", "webrip", "webdl"], "codecs": ["h265", "h264"], "hdr": "sdr", "source_order": "wr"},
+        {"code": "OPTI-2160-HDR", "profile": "opti", "resolution": "2160", "families": ["bd", "hdlight", "webdl", "dvdrip", "hdtv"], "codecs": ["h265", "h264"], "hdr": "hdr", "source_order": "opti"},
+        {"code": "OPTI-2160-HDR-4KL", "profile": "opti", "resolution": "2160", "families": ["4kl"], "codecs": ["h265", "h264"], "hdr": "hdr", "source_order": "opti"},
+        {"code": "OPTI-2160-SDR-BD", "profile": "opti", "resolution": "2160", "families": ["bd", "hdlight", "webdl", "dvdrip", "hdtv"], "codecs": ["h265", "h264"], "hdr": "sdr", "source_order": "opti"},
+        {"code": "OPTI-2160-SDR-WR", "profile": "opti", "resolution": "2160", "families": ["hdlight", "webrip", "webdl"], "codecs": ["h265", "h264"], "hdr": "sdr", "source_order": "wr"},
+        {"code": "COMPAT-01", "profile": "compat", "resolution": "1080", "families": ["bd", "hdlight", "webdl", "hdtv", "dvdrip"], "codecs": ["h264"], "hdr": "sdr", "source_order": "compat"},
+        {"code": "COMPAT-WR", "profile": "compat", "resolution": "1080", "families": ["hdlight", "webrip", "webdl"], "codecs": ["h264"], "hdr": "sdr", "source_order": "wr"}
+      ]
     }
   }
 }
