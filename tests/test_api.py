@@ -3496,7 +3496,9 @@ def _mi_store(path: str) -> None:
 
 
 def _mi_client(reload_api, items):
-    mod = reload_api(NFOGEN_API_TOKEN=None, NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y")
+    mod = reload_api(
+        NFOGEN_API_TOKEN=None, NFOGEN_RADARR_URL="http://radarr.local", NFOGEN_RADARR_API_KEY="y",
+    )
     mod.library_inventory_store.save(items, synced_at=1700000000.0)
     return mod, TestClient(mod.app)
 
@@ -3542,10 +3544,11 @@ def test_library_filter_mediainfo_analyzed_excludes_partial(reload_api):
     _, client = _mi_client(reload_api, [
         _mi_item("a", ["/m/a.mkv"]), _mi_item("s", ["/s/e1.mkv", "/s/e2.mkv"], "series"), _mi_item("n", []),
     ])
-    keys = [i["key"] for i in client.get("/gapscan/library", params={"mediainfo": "analyzed"}).json()["items"]]
-    assert keys == ["a"]
-    keys = [i["key"] for i in client.get("/gapscan/library", params={"mediainfo": "pending"}).json()["items"]]
-    assert keys == ["s"]
+    def keys(state):
+        return [i["key"] for i in client.get("/gapscan/library", params={"mediainfo": state}).json()["items"]]
+
+    assert keys("analyzed") == ["a"]
+    assert keys("pending") == ["s"]
     assert client.get("/gapscan/library", params={"mediainfo": "nope"}).status_code == 422
 
 
