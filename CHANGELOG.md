@@ -19,6 +19,13 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ### Ajouté
 
+- Conformité aux règles techniques C411 : colonne « C411 » et filtre dans
+  la Bibliothèque (Conforme, Non conforme, n/total pour une saison
+  partiellement vérifiée, Pas encore vérifié), raisons au survol. L'aperçu
+  d'upload bloque un groupe non conforme et l'envoi le refuse côté serveur.
+  Règles déclarées dans `video.conformity` du `rules.json` du profil C411,
+  vérifiées sur des faits techniques gardés avec chaque analyse MediaInfo
+  (recalculés depuis l'analyse en base pour les fichiers déjà analysés).
 - Webhook Radarr/Sonarr (`POST /webhooks/radarr`, `/webhooks/sonarr`) : un
   import, un renommage, un ajout ou une suppression déclenche une synchro
   Bibliothèque regroupée (une par rafale) et place les fichiers importés en

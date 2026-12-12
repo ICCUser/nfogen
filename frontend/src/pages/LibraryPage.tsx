@@ -30,6 +30,7 @@ import {
 } from "../api/client";
 import { ApiError } from "../api/types";
 import type {
+  ConformityState,
   GapscanConfig,
   GapscanConfigWrite,
   GapscanStatus,
@@ -99,6 +100,38 @@ function MediainfoBadge({ item }: { item: LibraryItem }) {
   );
 }
 
+const CONFORMITY_LABELS: Record<ConformityState, string> = {
+  conforme: "Conforme",
+  non_conforme: "Non conforme",
+  partiel: "Partiel",
+  inconnu: "Pas encore vérifié",
+};
+const CONFORMITY_BADGE_CLASS: Record<ConformityState, string> = {
+  conforme: "bg-good-bg text-good",
+  non_conforme: "bg-crit-bg text-crit",
+  partiel: "bg-warn-bg text-warn",
+  inconnu: "bg-surface-2 text-ink-dim",
+};
+
+/** Conformite aux regles techniques du tracker ; une saison dont seule une
+ * partie des fichiers est verifiee affiche son compteur (1/2), les raisons
+ * de refus apparaissent au survol. */
+function ConformityBadge({ item }: { item: LibraryItem }) {
+  const state = item.conformity_state;
+  if (!state) return <span className="text-ink-faint">—</span>;
+  const label =
+    state === "partiel" ? `${item.conformity_ok ?? 0}/${item.conformity_total ?? 0}` : CONFORMITY_LABELS[state];
+  const reasons = item.conformity_reasons ?? [];
+  return (
+    <span
+      className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${CONFORMITY_BADGE_CLASS[state]}`}
+      title={reasons.length > 0 ? reasons.join(" · ") : undefined}
+    >
+      {label}
+    </span>
+  );
+}
+
 function qualitySummary(q: LibraryItem["local_quality"]): string {
   const parts = [
     q.resolution ? `${q.resolution}p` : null,
@@ -133,6 +166,7 @@ const LIBRARY_COLUMNS: ColumnDef<SortingTableFeatures, LibraryItem>[] = [
   { id: "quality", header: "Ta version", accessorFn: (row) => row.local_quality.resolution ?? 0 },
   { id: "size_bytes", header: "Taille", accessorKey: "size_bytes" },
   { id: "mediainfo", header: "MediaInfo", enableSorting: false },
+  { id: "conformity", header: "C411", enableSorting: false },
   { id: "added_at", header: "Ajouté le", accessorKey: "added_at" },
   { id: "actions", header: "", enableSorting: false },
 ];
@@ -232,6 +266,7 @@ export default function LibraryPage() {
   const [addedSinceDays, setAddedSinceDays] = useState("");
   const [processed, setProcessed] = useState<"" | "true" | "false">("");
   const [mediainfoFilter, setMediainfoFilter] = useState<"" | MediainfoState>("");
+  const [conformityFilter, setConformityFilter] = useState<"" | ConformityState>("");
   const [notice, setNotice] = useState<string | null>(null);
   // Filtres secondaires replies par defaut (audit front 2026-10-14, lot 6 :
   // 7 filtres + 3 boutons de selection au meme niveau repoussaient le
@@ -239,7 +274,7 @@ export default function LibraryPage() {
   // "Filtres" affiche combien sont actifs, pour qu'un filtre cache ne
   // fasse jamais disparaitre des lignes sans explication.
   const [showMoreFilters, setShowMoreFilters] = useState(false);
-  const advancedFilterCount = [genre, trackerGenre, addedSinceDays, processed, mediainfoFilter].filter((v) => v !== "").length;
+  const advancedFilterCount = [genre, trackerGenre, addedSinceDays, processed, mediainfoFilter, conformityFilter].filter((v) => v !== "").length;
   const [page, setPage] = useState(1);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [error, setError] = useState<string | null>(null);
@@ -336,7 +371,7 @@ export default function LibraryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     debouncedQ, mediaType, genre, trackerGenre, statusFilter, addedSinceDays, processed, mediainfoFilter,
-    page, profile, sorting,
+    conformityFilter, page, profile, sorting,
   ]);
 
   function resetPageAnd<T>(setter: (v: T) => void) {
@@ -397,6 +432,7 @@ export default function LibraryPage() {
         addedSinceDays: addedSinceDays ? Number(addedSinceDays) : undefined,
         processed: processed === "" ? undefined : processed === "true",
         mediainfo: mediainfoFilter || undefined,
+        conformity: conformityFilter || undefined,
         sort: activeSort?.id,
         order: activeSort ? (activeSort.desc ? "desc" : "asc") : undefined,
         page,
@@ -992,6 +1028,21 @@ export default function LibraryPage() {
                 <option value="error">En erreur</option>
               </select>
             </label>
+            <label className="block text-sm font-medium text-ink-dim">
+              Conformité C411
+              <select
+                aria-label="Conformité C411"
+                className="mt-1 block w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink sm:w-48"
+                value={conformityFilter}
+                onChange={(e) => resetPageAnd(setConformityFilter)(e.target.value as "" | ConformityState)}
+              >
+                <option value="">Toutes</option>
+                <option value="conforme">Conformes</option>
+                <option value="non_conforme">Non conformes</option>
+                <option value="partiel">Partielles</option>
+                <option value="inconnu">Pas encore vérifiées</option>
+              </select>
+            </label>
             {advancedFilterCount > 0 && (
               <Button
                 variant="link-muted"
@@ -1002,6 +1053,7 @@ export default function LibraryPage() {
                   setAddedSinceDays("");
                   setProcessed("");
                   setMediainfoFilter("");
+                  setConformityFilter("");
                   setPage(1);
                 }}
               >
@@ -1182,6 +1234,9 @@ export default function LibraryPage() {
                   </td>
                   <td className="whitespace-nowrap px-4 py-2">
                     <MediainfoBadge item={item} />
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2">
+                    <ConformityBadge item={item} />
                   </td>
                   <td className="whitespace-nowrap px-4 py-2 text-ink-dim">
                     {formatAddedAt(item.added_at)}

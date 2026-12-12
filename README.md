@@ -546,7 +546,8 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
 - **Bibliothèque** — inventaire Sonarr/Radarr local, zéro appel tracker
   par défaut (rechargement quasi instantané), annoté du statut du
   dernier scan connu dès qu'il existe. Recherche, filtres (type, genre,
-  statut, ajouté depuis N jours, déjà traité, analyse MediaInfo),
+  statut, ajouté depuis N jours, déjà traité, analyse MediaInfo,
+  conformité C411),
   sélection multiple.
 - **Analyse MediaInfo de fond** — chaque fichier de la bibliothèque est
   analysé une fois, en tâche de fond, et le résultat est gardé en base :
@@ -572,6 +573,19 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
   5. « Tester » : le tableau de bord affiche alors « Test » dans la carte
      « Webhooks ». La synchro toutes les 15 minutes reste active, en
      filet de sécurité.
+- **Conformité C411** — la colonne « C411 » de la Bibliothèque dit si les
+  fichiers d'un titre respectent les règles techniques du tracker :
+  codec vidéo, encodeur matériel interdit (NVENC/QSV/AMF), débit vidéo
+  minimum (sauf WEB-DL), conteneur, piste audio française ou sous-titres
+  français complets, son au moins stéréo, MP3 seulement en SD, Dolby
+  Vision réencodé en profil 8. Les raisons apparaissent au survol, avec
+  la valeur mesurée et le seuil. Le calcul se fait depuis les analyses
+  MediaInfo en base (aucune lecture de fichier, aucune requête tracker) ;
+  une donnée absente de MediaInfo n'entraîne jamais de refus. L'aperçu
+  d'upload refuse de préparer l'envoi d'un fichier non conforme (un pack
+  entier si un seul épisode l'est), et l'envoi le refuse aussi côté
+  serveur. Seuils et listes modifiables dans la section
+  `video.conformity` du `rules.json` du profil.
 - **Scan** (bulk ou restreint à une sélection) — compare chaque titre
   possédé au catalogue C411 (API Torznab) : absent, qualité
   supérieure disponible, langue manquante, ou déjà couvert. Mode

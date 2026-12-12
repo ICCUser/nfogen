@@ -454,6 +454,15 @@ describe("gapscanResults / gapscanExportCsv", () => {
     const [url] = vi.mocked(fetch).mock.calls[0];
     expect(url).toContain("mediainfo=pending");
   });
+
+  it("transmet le filtre de conformité", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ items: [], total: 0 }));
+
+    await libraryResults({ conformity: "non_conforme" });
+
+    const [url] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toContain("conformity=non_conforme");
+  });
 });
 
 describe("analyse MediaInfo de fond", () => {

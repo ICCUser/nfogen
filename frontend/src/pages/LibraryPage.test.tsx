@@ -821,6 +821,54 @@ describe("LibraryPage", () => {
     expect(within(lucifer[1]).queryByText(/Analysé|En attente|Erreur|À refaire/)).not.toBeInTheDocument();
   });
 
+  it("affiche la conformité C411 par ligne, avec les raisons au survol", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({
+      items: [
+        { ...MATRIX_ITEM, conformity_state: "non_conforme", conformity_ok: 0, conformity_total: 1,
+          conformity_reasons: ["Débit vidéo 980 kb/s < 1 200 kb/s minimum (x265 1080p)", "Conteneur WMV non accepté"] },
+        { ...SHOW_ITEM, conformity_state: "partiel", conformity_ok: 1, conformity_total: 2, conformity_reasons: [] },
+        { ...LUCIFER_S05, conformity_state: "conforme", conformity_ok: 1, conformity_total: 1, conformity_reasons: [] },
+        { ...LUCIFER_S06, conformity_state: "inconnu", conformity_ok: 0, conformity_total: 1, conformity_reasons: [] },
+      ],
+      total: 4, season_packs: [],
+    });
+    renderPage();
+    await screen.findByText(/Matrix \(1999\)/);
+
+    const rows = screen.getAllByRole("row");
+    const rowOf = (title: RegExp) => rows.find((r) => title.test(r.textContent ?? ""))!;
+    const bad = within(rowOf(/Matrix/)).getByText("Non conforme");
+    expect(bad).toHaveAttribute("title", expect.stringContaining("1 200 kb/s"));
+    expect(bad).toHaveAttribute("title", expect.stringContaining(" · Conteneur WMV non accepté"));
+    expect(within(rowOf(/Show/)).getByText("1/2")).toBeInTheDocument();
+    const lucifer = rows.filter((r) => /Lucifer/.test(r.textContent ?? ""));
+    expect(within(lucifer[0]).getByText("Conforme")).toBeInTheDocument();
+    expect(within(lucifer[1]).getByText("Pas encore vérifié")).toBeInTheDocument();
+  });
+
+  it("transmet le filtre Conformité C411, le compte comme actif et l'efface", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({ items: [], total: 0, season_packs: [] });
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(libraryResults).toHaveBeenCalled());
+
+    await user.click(screen.getByRole("button", { name: /^Filtres/ }));
+    await user.selectOptions(screen.getByLabelText("Conformité C411"), "non_conforme");
+    await waitFor(() => {
+      expect(vi.mocked(libraryResults)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ conformity: "non_conforme", page: 1 }),
+      );
+    });
+    expect(screen.getByRole("button", { name: "Filtres, 1 actif" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Effacer ces filtres" }));
+    await waitFor(() => {
+      expect(vi.mocked(libraryResults)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ conformity: undefined }),
+      );
+    });
+  });
+
   it("transmet le filtre Analyse MediaInfo à libraryResults et le compte comme filtre actif", async () => {
     vi.mocked(libraryResults).mockResolvedValue({ items: [], total: 0, season_packs: [] });
     const user = userEvent.setup();

@@ -23,8 +23,11 @@ C411. Historique détaillé des changements : `git log`.
 - **Cache MediaInfo + analyse de fond de la bibliothèque** : fait (non
   publié).
 - **Webhook Radarr/Sonarr** : fait (non publié). Synchro Bibliothèque et
-  analyse MediaInfo déclenchées à l'import. Prochaine étape : classement
-  des titres selon les règles du tracker.
+  analyse MediaInfo déclenchées à l'import.
+- **Conformité C411** : fait (non publié). Chaque titre est classé selon
+  les règles techniques du tracker ; l'aperçu et l'envoi refusent un
+  fichier non conforme. Prochaine étape : slots (quel slot un fichier
+  occupe, et s'il bat la version en ligne).
 
 - **Droits d'accès multi-utilisateurs** : fait. Scope réduit à plusieurs
   admins du même tracker, un seul rôle, pas de base de données. Comptes

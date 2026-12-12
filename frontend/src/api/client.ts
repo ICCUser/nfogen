@@ -10,6 +10,7 @@ import type {
   IntegrityJob,
   LibraryResultsPage,
   ManagedProfile,
+  ConformityState,
   MediainfoScanStatus,
   MediainfoState,
   NameProposal,
@@ -359,6 +360,7 @@ export function libraryResults(
     addedSinceDays?: number;
     processed?: boolean;
     mediainfo?: MediainfoState;
+    conformity?: ConformityState;
     sort?: string;
     order?: "asc" | "desc";
     page?: number;
@@ -375,6 +377,7 @@ export function libraryResults(
   if (opts.addedSinceDays !== undefined) params.set("added_since_days", String(opts.addedSinceDays));
   if (opts.processed !== undefined) params.set("processed", String(opts.processed));
   if (opts.mediainfo) params.set("mediainfo", opts.mediainfo);
+  if (opts.conformity) params.set("conformity", opts.conformity);
   if (opts.sort) params.set("sort", opts.sort);
   if (opts.order) params.set("order", opts.order);
   params.set("page", String(opts.page ?? 1));

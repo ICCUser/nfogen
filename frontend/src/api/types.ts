@@ -289,9 +289,17 @@ export interface LibraryItem {
   mediainfo_state?: MediainfoState | null;
   mediainfo_done?: number;
   mediainfo_total?: number;
+  /** Conformite aux regles techniques du tracker : null sans fichier connu
+   * ou si le profil n'en declare pas. */
+  conformity_state?: ConformityState | null;
+  conformity_ok?: number;
+  conformity_total?: number;
+  conformity_reasons?: string[];
 }
 
 export type MediainfoState = "analyzed" | "pending" | "stale" | "error";
+
+export type ConformityState = "conforme" | "non_conforme" | "partiel" | "inconnu";
 
 /** GET /gapscan/mediainfo/status : analyse MediaInfo de fond. */
 export interface MediainfoScanStatus {
