@@ -138,6 +138,9 @@ rsync -a --delete \
     --exclude ".pytest_cache" --exclude ".ruff_cache" --exclude "node_modules" --exclude "dist" \
     --exclude "tests" --exclude ".github" --exclude ".vscode" \
     "${REPO_DIR}/" "${INSTALL_DIR}/"
+# Exclus du transfert, donc proteges de --delete : retire ceux laisses par
+# une installation precedente (inutiles a l'execution).
+rm -rf "${INSTALL_DIR}/tests" "${INSTALL_DIR}/.github" "${INSTALL_DIR}/.vscode"
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}"
 
 echo "==> Environnement Python (venv dedie + nfogen[api,gapscan,automation])"
