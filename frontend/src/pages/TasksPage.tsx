@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Gauge, PauseCircle } from "lucide-react";
-import { cancelTask, getTasks } from "../api/client";
-import type { PacerStatus, Task, TasksResponse } from "../api/types";
+import { cancelTask, getTasks, mediainfoStatus, pauseMediainfo, resumeMediainfo } from "../api/client";
+import type { MediainfoScanStatus, PacerStatus, Task, TasksResponse } from "../api/types";
 import Button from "../components/Button";
 import InlineBanner from "../components/InlineBanner";
 import PageToolbar from "../components/PageToolbar";
@@ -77,6 +77,42 @@ function PacerHeader({ pacers, nowSec }: { pacers: Record<string, PacerStatus>; 
         );
       })}
     </div>
+  );
+}
+
+/** Analyse MediaInfo de fond : etat, fichier en cours et pause manuelle.
+ * Absente quand l'analyse n'a rien a faire. */
+function MediainfoPanel({
+  status,
+  busy,
+  onToggle,
+}: {
+  status: MediainfoScanStatus;
+  busy: boolean;
+  onToggle: (pause: boolean) => void;
+}) {
+  if (status.state === "idle") return null;
+  const manual = status.state === "paused" && status.pause_reason === "manual";
+  let label = "En cours";
+  if (manual) label = "En pause";
+  else if (status.state === "paused") label = "En pause (upload en cours)";
+  return (
+    <section
+      aria-label="Analyse MediaInfo"
+      className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-line bg-surface px-4 py-2 text-sm"
+    >
+      <span className="font-medium text-ink">Analyse MediaInfo</span>
+      <span className="text-ink-dim">{label}</span>
+      {status.current && <span className="min-w-0 break-all font-mono text-xs text-ink-dim">{status.current}</span>}
+      {status.batch_total > 0 && (
+        <span className="whitespace-nowrap text-xs text-ink-faint">
+          {status.done_in_batch} / {status.batch_total}
+        </span>
+      )}
+      <Button variant="link-muted" className="ml-auto text-xs" onClick={() => onToggle(!manual)} disabled={busy}>
+        {manual ? "Reprendre" : "Mettre en pause"}
+      </Button>
+    </section>
   );
 }
 
@@ -188,6 +224,8 @@ export default function TasksPage() {
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [nowSec, setNowSec] = useState(() => Date.now() / 1000);
+  const [mediainfo, setMediainfo] = useState<MediainfoScanStatus | null>(null);
+  const [mediainfoBusy, setMediainfoBusy] = useState(false);
   const aliveRef = useRef(true);
   // Numerotation des requetes : des interrogations peuvent se chevaucher
   // (reseau lent, actualisation apres annulation) ; une reponse plus
@@ -196,7 +234,30 @@ export default function TasksPage() {
   const requestSeqRef = useRef(0);
   const appliedSeqRef = useRef(0);
 
+  async function refreshMediainfo() {
+    try {
+      const next = await mediainfoStatus();
+      if (aliveRef.current) setMediainfo(next);
+    } catch {
+      // Analyse de fond indisponible (extension GapScan absente) : pas d'encart.
+      if (aliveRef.current) setMediainfo(null);
+    }
+  }
+
+  async function toggleMediainfo(pause: boolean) {
+    setMediainfoBusy(true);
+    try {
+      const next = await (pause ? pauseMediainfo() : resumeMediainfo());
+      if (aliveRef.current) setMediainfo(next);
+    } catch (err) {
+      if (aliveRef.current) setCancelError(err instanceof Error ? err.message : "Action impossible.");
+    } finally {
+      if (aliveRef.current) setMediainfoBusy(false);
+    }
+  }
+
   async function refresh() {
+    refreshMediainfo();
     const seq = ++requestSeqRef.current;
     const isStale = () => !aliveRef.current || seq < appliedSeqRef.current;
     try {
@@ -254,6 +315,7 @@ export default function TasksPage() {
       <PageToolbar title="Tâches" subtitle="Tâches de fond : scans, synchronisations, mises en scène, vérifications." />
 
       {data && <PacerHeader pacers={data.pacers} nowSec={nowSec} />}
+      {mediainfo && <MediainfoPanel status={mediainfo} busy={mediainfoBusy} onToggle={toggleMediainfo} />}
 
       {cancelError && (
         <InlineBanner>

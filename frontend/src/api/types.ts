@@ -281,6 +281,26 @@ export interface LibraryItem {
    * colonne manquante pour comprendre certains
    * ecarts de temps de traitement entre fichiers. */
   size_bytes: number | null;
+  /** Chemins locaux de chaque fichier d'apres Radarr/Sonarr (correspondance
+   * de chemins, connus meme sans verification tracker). Optionnel : ancien
+   * inventaire en cache. */
+  file_paths?: string[];
+  /** Etat de l'analyse MediaInfo : null sans fichier connu. */
+  mediainfo_state?: MediainfoState | null;
+  mediainfo_done?: number;
+  mediainfo_total?: number;
+}
+
+export type MediainfoState = "analyzed" | "pending" | "stale" | "error";
+
+/** GET /gapscan/mediainfo/status : analyse MediaInfo de fond. */
+export interface MediainfoScanStatus {
+  state: "idle" | "running" | "paused";
+  pause_reason: "manual" | "busy" | null;
+  current: string | null;
+  queued: number;
+  done_in_batch: number;
+  batch_total: number;
 }
 
 /** Groupe de saisons consecutives d'une meme serie, meme equipe, propose
@@ -495,7 +515,14 @@ export interface SendToTrackerResult {
 // --------------------------------------------------------------------------- //
 // Registre des taches de fond (GET /tasks, POST /tasks/{id}/cancel)
 // --------------------------------------------------------------------------- //
-export type TaskKind = "commit" | "integrity" | "upload_preview" | "seed_match" | "gapscan" | "library_sync";
+export type TaskKind =
+  | "commit"
+  | "integrity"
+  | "upload_preview"
+  | "seed_match"
+  | "gapscan"
+  | "library_sync"
+  | "mediainfo_scan";
 
 export type TaskState = "queued" | "running" | "done" | "error" | "cancelled" | "interrupted" | "mismatch";
 

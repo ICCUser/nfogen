@@ -10,6 +10,8 @@ import type {
   IntegrityJob,
   LibraryResultsPage,
   ManagedProfile,
+  MediainfoScanStatus,
+  MediainfoState,
   NameProposal,
   ProfilesByCategory,
   RulesDocument,
@@ -356,6 +358,7 @@ export function libraryResults(
     status?: GapStatus | "not_verified";
     addedSinceDays?: number;
     processed?: boolean;
+    mediainfo?: MediainfoState;
     sort?: string;
     order?: "asc" | "desc";
     page?: number;
@@ -371,6 +374,7 @@ export function libraryResults(
   if (opts.status) params.set("status", opts.status);
   if (opts.addedSinceDays !== undefined) params.set("added_since_days", String(opts.addedSinceDays));
   if (opts.processed !== undefined) params.set("processed", String(opts.processed));
+  if (opts.mediainfo) params.set("mediainfo", opts.mediainfo);
   if (opts.sort) params.set("sort", opts.sort);
   if (opts.order) params.set("order", opts.order);
   params.set("page", String(opts.page ?? 1));
@@ -386,6 +390,28 @@ export function refreshLibrary(): Promise<{ status: string; synced_at: number | 
     "/gapscan/library/refresh",
     { method: "POST" },
   );
+}
+
+/** POST /gapscan/mediainfo/analyze : analyse MediaInfo prioritaire (et
+ * forcee) des fichiers des items selectionnes. */
+export function analyzeMediainfo(keys: string[]): Promise<{ queued: number }> {
+  return request<{ queued: number }>("/gapscan/mediainfo/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ keys }),
+  });
+}
+
+export function mediainfoStatus(): Promise<MediainfoScanStatus> {
+  return request<MediainfoScanStatus>("/gapscan/mediainfo/status");
+}
+
+export function pauseMediainfo(): Promise<MediainfoScanStatus> {
+  return request<MediainfoScanStatus>("/gapscan/mediainfo/pause", { method: "POST" });
+}
+
+export function resumeMediainfo(): Promise<MediainfoScanStatus> {
+  return request<MediainfoScanStatus>("/gapscan/mediainfo/resume", { method: "POST" });
 }
 
 /** GET /gapscan/seed-queue : titres envoyes a C411 mais pas encore

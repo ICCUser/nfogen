@@ -18,6 +18,7 @@ vi.mock("../api/client", () => ({
   startSeedMatch: vi.fn(),
   seedMatchJobStatus: vi.fn(),
   cancelSeedMatchJob: vi.fn(),
+  analyzeMediainfo: vi.fn(),
 }));
 
 vi.mock("../components/UploadPrepPanel", () => ({
@@ -59,6 +60,7 @@ vi.mock("../components/ActiveTransfersTray", () => ({
 }));
 
 import {
+  analyzeMediainfo,
   cancelSeedMatchJob,
   clearGapscanLog,
   gapscanConfig,
@@ -795,6 +797,59 @@ describe("LibraryPage", () => {
         expect.objectContaining({ trackerGenre: "anime", page: 1 }),
       );
     });
+  });
+
+  it("affiche l'état d'analyse MediaInfo par ligne, et 8/10 pour une saison partielle", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({
+      items: [
+        { ...MATRIX_ITEM, mediainfo_state: "analyzed", mediainfo_done: 1, mediainfo_total: 1 },
+        { ...SHOW_ITEM, mediainfo_state: "pending", mediainfo_done: 8, mediainfo_total: 10 },
+        { ...LUCIFER_S05, mediainfo_state: "error", mediainfo_done: 0, mediainfo_total: 1 },
+        { ...LUCIFER_S06, mediainfo_state: null, mediainfo_done: 0, mediainfo_total: 0 },
+      ],
+      total: 4, season_packs: [],
+    });
+    renderPage();
+    await screen.findByText(/Matrix \(1999\)/);
+
+    const rows = screen.getAllByRole("row");
+    const rowOf = (title: RegExp) => rows.find((r) => title.test(r.textContent ?? ""))!;
+    expect(within(rowOf(/Matrix/)).getByText("Analysé")).toBeInTheDocument();
+    expect(within(rowOf(/Show/)).getByText("8/10")).toBeInTheDocument();
+    const lucifer = rows.filter((r) => /Lucifer/.test(r.textContent ?? ""));
+    expect(within(lucifer[0]).getByText("Erreur")).toBeInTheDocument();
+    expect(within(lucifer[1]).queryByText(/Analysé|En attente|Erreur|À refaire/)).not.toBeInTheDocument();
+  });
+
+  it("transmet le filtre Analyse MediaInfo à libraryResults et le compte comme filtre actif", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({ items: [], total: 0, season_packs: [] });
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(libraryResults).toHaveBeenCalled());
+
+    await user.click(screen.getByRole("button", { name: /^Filtres/ }));
+    await user.selectOptions(screen.getByLabelText("Analyse MediaInfo"), "pending");
+    await waitFor(() => {
+      expect(vi.mocked(libraryResults)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ mediainfo: "pending", page: 1 }),
+      );
+    });
+    expect(screen.getByRole("button", { name: "Filtres, 1 actif" })).toBeInTheDocument();
+  });
+
+  it("Analyser envoie les clés sélectionnées puis vide la sélection", async () => {
+    vi.mocked(libraryResults).mockResolvedValue({ items: [SHOW_ITEM], total: 1, season_packs: [] });
+    vi.mocked(analyzeMediainfo).mockResolvedValue({ queued: 10 });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText(/Show \(2020\)/);
+    await user.click(screen.getByRole("checkbox", { name: /Show/i }));
+    await user.click(within(screen.getByRole("region", { name: "Sélection" })).getByRole("button", { name: "Analyser" }));
+
+    await waitFor(() => expect(analyzeMediainfo).toHaveBeenCalledWith([SHOW_ITEM.key]));
+    expect(await screen.findByText("10 fichiers ajoutés à l'analyse")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Sélection" })).not.toBeInTheDocument();
   });
 
   it("trie par titre au clic sur l'en-tête, inverse l'ordre au second clic", async () => {

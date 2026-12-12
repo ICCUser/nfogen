@@ -5,10 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api/client", () => ({
   getTasks: vi.fn(),
   cancelTask: vi.fn(),
+  mediainfoStatus: vi.fn(),
+  pauseMediainfo: vi.fn(),
+  resumeMediainfo: vi.fn(),
 }));
 
-import { cancelTask, getTasks } from "../api/client";
-import type { Task, TasksResponse } from "../api/types";
+import { cancelTask, getTasks, mediainfoStatus, pauseMediainfo, resumeMediainfo } from "../api/client";
+import type { MediainfoScanStatus, Task, TasksResponse } from "../api/types";
 import { ApiError } from "../api/types";
 import TasksPage from "./TasksPage";
 
@@ -37,9 +40,14 @@ const RESPONSE: TasksResponse = {
   },
 };
 
+const MI_IDLE: MediainfoScanStatus = {
+  state: "idle", pause_reason: null, current: null, queued: 0, done_in_batch: 0, batch_total: 0,
+};
+
 beforeEach(() => {
   vi.mocked(getTasks).mockReset();
   vi.mocked(cancelTask).mockReset();
+  vi.mocked(mediainfoStatus).mockResolvedValue(MI_IDLE);
   vi.spyOn(Date, "now").mockReturnValue(NOW * 1000);
 });
 
@@ -209,5 +217,60 @@ describe("TasksPage", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(vi.mocked(getTasks).mock.calls.length).toBe(callsBefore);
+  });
+
+  it("analyse MediaInfo inactive : aucun encart", async () => {
+    vi.mocked(getTasks).mockResolvedValue(RESPONSE);
+    render(<TasksPage />);
+    await screen.findByText("Movie.2020.BluRay-TEAM");
+    expect(screen.queryByRole("region", { name: "Analyse MediaInfo" })).not.toBeInTheDocument();
+  });
+
+  it("analyse MediaInfo en cours : fichier courant, Mettre en pause appelle pauseMediainfo", async () => {
+    vi.mocked(getTasks).mockResolvedValue(RESPONSE);
+    vi.mocked(mediainfoStatus).mockResolvedValue({
+      state: "running", pause_reason: null, current: "Film.2024.mkv", queued: 4, done_in_batch: 6, batch_total: 10,
+    });
+    vi.mocked(pauseMediainfo).mockResolvedValue({ ...MI_IDLE, state: "paused", pause_reason: "manual" });
+    const user = userEvent.setup();
+    render(<TasksPage />);
+
+    const panel = await screen.findByRole("region", { name: "Analyse MediaInfo" });
+    expect(panel).toHaveTextContent("Film.2024.mkv");
+    expect(panel).toHaveTextContent("6 / 10");
+    await user.click(within(panel).getByRole("button", { name: "Mettre en pause" }));
+    expect(pauseMediainfo).toHaveBeenCalled();
+    expect(await within(panel).findByRole("button", { name: "Reprendre" })).toBeInTheDocument();
+  });
+
+  it("analyse MediaInfo en pause manuelle : bouton Reprendre", async () => {
+    vi.mocked(getTasks).mockResolvedValue(RESPONSE);
+    vi.mocked(mediainfoStatus).mockResolvedValue({ ...MI_IDLE, state: "paused", pause_reason: "manual", queued: 3 });
+    vi.mocked(resumeMediainfo).mockResolvedValue({ ...MI_IDLE, state: "running", queued: 3 });
+    const user = userEvent.setup();
+    render(<TasksPage />);
+
+    const panel = await screen.findByRole("region", { name: "Analyse MediaInfo" });
+    expect(panel).toHaveTextContent("En pause");
+    await user.click(within(panel).getByRole("button", { name: "Reprendre" }));
+    expect(resumeMediainfo).toHaveBeenCalled();
+  });
+
+  it("analyse MediaInfo en pause automatique : la raison est affichée", async () => {
+    vi.mocked(getTasks).mockResolvedValue(RESPONSE);
+    vi.mocked(mediainfoStatus).mockResolvedValue({ ...MI_IDLE, state: "paused", pause_reason: "busy", queued: 3 });
+    render(<TasksPage />);
+
+    const panel = await screen.findByRole("region", { name: "Analyse MediaInfo" });
+    expect(panel).toHaveTextContent("En pause (upload en cours)");
+    expect(within(panel).getByRole("button", { name: "Mettre en pause" })).toBeInTheDocument();
+  });
+
+  it("analyse MediaInfo indisponible : la page des tâches s'affiche quand même", async () => {
+    vi.mocked(getTasks).mockResolvedValue(RESPONSE);
+    vi.mocked(mediainfoStatus).mockRejectedValue(new ApiError(501, "GapScan indisponible"));
+    render(<TasksPage />);
+    expect(await screen.findByText("Movie.2020.BluRay-TEAM")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Analyse MediaInfo" })).not.toBeInTheDocument();
   });
 });

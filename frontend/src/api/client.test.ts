@@ -13,6 +13,10 @@ import {
   generateFromMetadata,
   generateUpload,
   libraryResults,
+  analyzeMediainfo,
+  mediainfoStatus,
+  pauseMediainfo,
+  resumeMediainfo,
   listAllProfiles,
   listCommitJobs,
   addToSeedQueue,
@@ -440,6 +444,43 @@ describe("gapscanResults / gapscanExportCsv", () => {
 
     const [url] = vi.mocked(fetch).mock.calls[0];
     expect(url).toContain("profile=ygg");
+  });
+
+  it("transmet le filtre d'analyse MediaInfo", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ items: [], total: 0 }));
+
+    await libraryResults({ mediainfo: "pending" });
+
+    const [url] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toContain("mediainfo=pending");
+  });
+});
+
+describe("analyse MediaInfo de fond", () => {
+  it("analyzeMediainfo POST /gapscan/mediainfo/analyze avec les clés", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ queued: 3 }));
+
+    const result = await analyzeMediainfo(["k1", "k2"]);
+
+    expect(result).toEqual({ queued: 3 });
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toContain("/gapscan/mediainfo/analyze");
+    expect((init as RequestInit).method).toBe("POST");
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ keys: ["k1", "k2"] });
+  });
+
+  it("mediainfoStatus / pause / resume", async () => {
+    const st = { state: "paused", pause_reason: "manual", current: null, queued: 2, done_in_batch: 0, batch_total: 2 };
+    vi.mocked(fetch).mockImplementation(async () => jsonResponse(st));
+
+    expect(await mediainfoStatus()).toEqual(st);
+    await pauseMediainfo();
+    await resumeMediainfo();
+
+    const calls = vi.mocked(fetch).mock.calls.map(([u, i]) => [String(u), (i as RequestInit | undefined)?.method ?? "GET"]);
+    expect(calls[0][0]).toContain("/gapscan/mediainfo/status");
+    expect(calls[1]).toEqual([expect.stringContaining("/gapscan/mediainfo/pause"), "POST"]);
+    expect(calls[2]).toEqual([expect.stringContaining("/gapscan/mediainfo/resume"), "POST"]);
   });
 });
 

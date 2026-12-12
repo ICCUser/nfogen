@@ -14,6 +14,7 @@ import ProgressBar from "../components/ProgressBar";
 import SortableHeader from "../components/SortableHeader";
 import UploadPrepPanel from "../components/UploadPrepPanel";
 import {
+  analyzeMediainfo,
   cancelSeedMatchJob,
   clearGapscanLog,
   downloadBlob,
@@ -34,6 +35,7 @@ import type {
   GapscanStatus,
   GapStatus,
   LibraryItem,
+  MediainfoState,
   SeasonPackRequest,
   SeasonPackSuggestion,
   SeedMatchJob,
@@ -65,6 +67,37 @@ const STATUS_BADGE_CLASS: Record<GapStatus, string> = {
   error: "bg-crit-bg text-crit",
 };
 const NOT_VERIFIED_BADGE_CLASS = "bg-surface-2 text-ink-faint";
+
+const MEDIAINFO_LABELS: Record<MediainfoState, string> = {
+  analyzed: "Analysé",
+  pending: "En attente",
+  stale: "À refaire",
+  error: "Erreur",
+};
+const MEDIAINFO_BADGE_CLASS: Record<MediainfoState, string> = {
+  analyzed: "bg-good-bg text-good",
+  pending: "bg-surface-2 text-ink-dim",
+  stale: "bg-warn-bg text-warn",
+  error: "bg-crit-bg text-crit",
+};
+
+/** Etat de l'analyse MediaInfo d'une ligne ; une saison commencee mais pas
+ * finie affiche son compteur (8/10). */
+function MediainfoBadge({ item }: { item: LibraryItem }) {
+  const state = item.mediainfo_state;
+  if (!state) return <span className="text-ink-faint">—</span>;
+  const done = item.mediainfo_done ?? 0;
+  const total = item.mediainfo_total ?? 0;
+  const label = state === "pending" && done > 0 && total > 1 ? `${done}/${total}` : MEDIAINFO_LABELS[state];
+  return (
+    <span
+      className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${MEDIAINFO_BADGE_CLASS[state]}`}
+      title={total > 1 ? `${done} fichier${done > 1 ? "s" : ""} analysé${done > 1 ? "s" : ""} sur ${total}` : undefined}
+    >
+      {label}
+    </span>
+  );
+}
 
 function qualitySummary(q: LibraryItem["local_quality"]): string {
   const parts = [
@@ -99,6 +132,7 @@ const LIBRARY_COLUMNS: ColumnDef<SortingTableFeatures, LibraryItem>[] = [
   { id: "team", header: "Team", accessorKey: "team" },
   { id: "quality", header: "Ta version", accessorFn: (row) => row.local_quality.resolution ?? 0 },
   { id: "size_bytes", header: "Taille", accessorKey: "size_bytes" },
+  { id: "mediainfo", header: "MediaInfo", enableSorting: false },
   { id: "added_at", header: "Ajouté le", accessorKey: "added_at" },
   { id: "actions", header: "", enableSorting: false },
 ];
@@ -197,13 +231,15 @@ export default function LibraryPage() {
   const [statusFilter, setStatusFilter] = useState<GapStatus | "not_verified" | "">("");
   const [addedSinceDays, setAddedSinceDays] = useState("");
   const [processed, setProcessed] = useState<"" | "true" | "false">("");
+  const [mediainfoFilter, setMediainfoFilter] = useState<"" | MediainfoState>("");
+  const [notice, setNotice] = useState<string | null>(null);
   // Filtres secondaires replies par defaut (audit front 2026-10-14, lot 6 :
   // 7 filtres + 3 boutons de selection au meme niveau repoussaient le
   // tableau sous la ligne de flottaison, surtout sur mobile). Le bouton
   // "Filtres" affiche combien sont actifs, pour qu'un filtre cache ne
   // fasse jamais disparaitre des lignes sans explication.
   const [showMoreFilters, setShowMoreFilters] = useState(false);
-  const advancedFilterCount = [genre, trackerGenre, addedSinceDays, processed].filter((v) => v !== "").length;
+  const advancedFilterCount = [genre, trackerGenre, addedSinceDays, processed, mediainfoFilter].filter((v) => v !== "").length;
   const [page, setPage] = useState(1);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [error, setError] = useState<string | null>(null);
@@ -299,8 +335,8 @@ export default function LibraryPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    debouncedQ, mediaType, genre, trackerGenre, statusFilter, addedSinceDays, processed, page, profile,
-    sorting,
+    debouncedQ, mediaType, genre, trackerGenre, statusFilter, addedSinceDays, processed, mediainfoFilter,
+    page, profile, sorting,
   ]);
 
   function resetPageAnd<T>(setter: (v: T) => void) {
@@ -360,6 +396,7 @@ export default function LibraryPage() {
         status: statusFilter || undefined,
         addedSinceDays: addedSinceDays ? Number(addedSinceDays) : undefined,
         processed: processed === "" ? undefined : processed === "true",
+        mediainfo: mediainfoFilter || undefined,
         sort: activeSort?.id,
         order: activeSort ? (activeSort.desc ? "desc" : "asc") : undefined,
         page,
@@ -487,6 +524,23 @@ export default function LibraryPage() {
       if (s && s.state !== "running") load();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Impossible de lancer le scan.");
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function handleAnalyzeSelection() {
+    if (selected.size === 0) return;
+    setStarting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const { queued } = await analyzeMediainfo(Array.from(selected));
+      clearSelection();
+      setNotice(`${queued} fichier${queued > 1 ? "s" : ""} ajouté${queued > 1 ? "s" : ""} à l'analyse`);
+      load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Impossible de lancer l'analyse.");
     } finally {
       setStarting(false);
     }
@@ -755,6 +809,12 @@ export default function LibraryPage() {
         </div>
       )}
 
+      {notice && (
+        <div role="status" className="rounded-md border border-line bg-good-bg px-4 py-3 text-sm text-good">
+          {notice}
+        </div>
+      )}
+
       {status && status.state === "error" && status.error && (
         <div role="alert" className="rounded-md border border-crit bg-crit-bg px-4 py-3 text-sm text-crit">
           Le dernier scan a échoué : {status.error}
@@ -917,6 +977,21 @@ export default function LibraryPage() {
                 <option value="false">Jamais traité</option>
               </select>
             </label>
+            <label className="block text-sm font-medium text-ink-dim">
+              Analyse MediaInfo
+              <select
+                aria-label="Analyse MediaInfo"
+                className="mt-1 block w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink sm:w-48"
+                value={mediainfoFilter}
+                onChange={(e) => resetPageAnd(setMediainfoFilter)(e.target.value as "" | MediainfoState)}
+              >
+                <option value="">Toutes</option>
+                <option value="analyzed">Analysés</option>
+                <option value="pending">En attente</option>
+                <option value="stale">À refaire</option>
+                <option value="error">En erreur</option>
+              </select>
+            </label>
             {advancedFilterCount > 0 && (
               <Button
                 variant="link-muted"
@@ -926,6 +1001,7 @@ export default function LibraryPage() {
                   setTrackerGenre("");
                   setAddedSinceDays("");
                   setProcessed("");
+                  setMediainfoFilter("");
                   setPage(1);
                 }}
               >
@@ -1104,6 +1180,9 @@ export default function LibraryPage() {
                   <td className="whitespace-nowrap px-4 py-2 text-ink-dim">
                     {item.size_bytes !== null ? formatBytes(item.size_bytes) : "—"}
                   </td>
+                  <td className="whitespace-nowrap px-4 py-2">
+                    <MediainfoBadge item={item} />
+                  </td>
                   <td className="whitespace-nowrap px-4 py-2 text-ink-dim">
                     {formatAddedAt(item.added_at)}
                   </td>
@@ -1216,6 +1295,9 @@ export default function LibraryPage() {
           <span className="flex flex-wrap items-center gap-2">
             <Button variant="primary" size="sm" onClick={handleVerifySelection} disabled={starting || running}>
               Vérifier sur le tracker
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleAnalyzeSelection} disabled={starting}>
+              Analyser
             </Button>
             <Button variant="secondary" size="sm" onClick={clearSelection} className="inline-flex items-center gap-1">
               <X size={14} aria-hidden="true" />
