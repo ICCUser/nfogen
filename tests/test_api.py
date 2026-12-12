@@ -44,7 +44,12 @@ def reload_api(monkeypatch):
         return api_module
 
     yield _reload
-    importlib.reload(api_module)  # restaure l'etat par defaut (env deja annulee par monkeypatch)
+    # Annule l'environnement AVANT de recharger : la teardown de
+    # monkeypatch passe apres celle-ci, et un rechargement fait avec
+    # NFOGEN_API_TOKEN encore pose laisserait l'API protegee pour les
+    # fichiers de tests suivants.
+    monkeypatch.undo()
+    importlib.reload(api_module)
 
 
 GAME_PAYLOAD = {"category": "game", "data": {"title": "X", "platform": "PC"}}
