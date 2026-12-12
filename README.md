@@ -545,7 +545,14 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
 - **Bibliothèque** — inventaire Sonarr/Radarr local, zéro appel tracker
   par défaut (rechargement quasi instantané), annoté du statut du
   dernier scan connu dès qu'il existe. Recherche, filtres (type, genre,
-  statut, ajouté depuis N jours, déjà traité), sélection multiple.
+  statut, ajouté depuis N jours, déjà traité, analyse MediaInfo),
+  sélection multiple.
+- **Analyse MediaInfo de fond** — chaque fichier de la bibliothèque est
+  analysé une fois, en tâche de fond, et le résultat est gardé en base :
+  l'aperçu et la mise en scène deviennent quasi immédiats sur un fichier
+  déjà analysé. L'analyse se met en pause d'elle-même pendant un upload
+  et peut être suspendue depuis la page « Tâches » ; « Analyser » sur une
+  sélection la fait passer en premier.
 - **Scan** (bulk ou restreint à une sélection) — compare chaque titre
   possédé au catalogue C411 (API Torznab) : absent, qualité
   supérieure disponible, langue manquante, ou déjà couvert. Mode

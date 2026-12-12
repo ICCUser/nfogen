@@ -20,6 +20,9 @@ C411. Historique détaillé des changements : `git log`.
 - **Gestionnaire de tâches + cadence tracker partagée** : fait (2.3.0).
   Page « Tâches » (`/taches`), historique en base, files mise en scène /
   intégrité, régulateur de requêtes C411 adaptatif.
+- **Cache MediaInfo + analyse de fond de la bibliothèque** : fait (non
+  publié). Prochaines étapes : déclenchement par le webhook « On Import »
+  de Radarr/Sonarr, puis classement des titres selon les règles du tracker.
 
 - **Droits d'accès multi-utilisateurs** : fait. Scope réduit à plusieurs
   admins du même tracker, un seul rôle, pas de base de données. Comptes

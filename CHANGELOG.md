@@ -9,6 +9,27 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Ajouté
+
+- Cache des analyses MediaInfo (table `mediainfo_cache` de `nfogen.db`) :
+  l'aperçu, la mise en scène et l'envoi ne relancent plus MediaInfo sur un
+  fichier déjà analysé (même nom, taille et date). Un fichier mis en scène
+  reprend l'analyse de sa source. Sortie identique à une analyse directe.
+- Analyse MediaInfo de toute la bibliothèque en tâche de fond, un fichier à
+  la fois, plus récents d'abord. Elle se met en pause d'elle-même pendant un
+  aperçu, une mise en scène, une vérification d'intégrité ou une
+  correspondance seed. Après le premier passage, seuls les fichiers ajoutés
+  ou remplacés dans Radarr/Sonarr sont analysés.
+- Bibliothèque : colonne « MediaInfo » (Analysé, En attente, À refaire,
+  Erreur, ou « 8/10 » pour une saison commencée), filtre « Analyse
+  MediaInfo », et bouton « Analyser » sur la sélection (analyse prioritaire
+  et forcée).
+- Tâches : encart « Analyse MediaInfo » avec le fichier en cours et un
+  bouton « Mettre en pause » / « Reprendre » (pause mémorisée).
+- API : `GET /gapscan/library?mediainfo=…`, `POST /gapscan/mediainfo/analyze`,
+  `GET /gapscan/mediainfo/status`, `POST /gapscan/mediainfo/pause` et
+  `/resume`.
+
 ### Sécurité
 
 - Le fichier des comptes nommés (`NFOGEN_ACCOUNTS_FILE`, hachages de mots
