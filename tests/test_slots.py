@@ -188,6 +188,61 @@ def test_dts_hd_ma_spellings_are_lossless():
 
 
 def test_lossless_x264_1080p_has_no_slot():
-    v = _eval("Chronicle.2012.MULTi.TRUEFRENCH.1080p.BluRay.DTS-HDMA.x264-FoX",
-              "Chronicle.2012.MULTI.VFF.1080p.BluRay.DTS.HD.MA.5.1.x264-FoX")
-    assert v.status == "no_slot"
+    local = "Chronicle.2012.MULTi.TRUEFRENCH.1080p.BluRay.DTS-HDMA.x264-FoX"
+    other = "Chronicle.2012.MULTI.VFF.1080p.BluRay.HDLight.AC3.5.1.x265-Winks"
+    assert _eval(local, other).status == "no_slot"
+    twin = _eval(local, "Chronicle.2012.MULTI.VFF.1080p.BluRay.DTS.HD.MA.5.1.x264-FoX")
+    assert twin.status == "beaten" and "Même release" in twin.reason
+
+
+def test_same_group_is_the_same_release():
+    v = _eval("army.of.thieves.2021.multi.1080p.web.x264-stringerbell",
+              "Army.Of.Thieves.2021.MULTI.VFF.1080p.WEBRip.EAC3.5.1.x264-STRINGERBELL")
+    assert v.status == "beaten"
+    assert "Même release que Army.Of.Thieves" in v.reason
+
+
+def test_same_group_other_source_is_another_release():
+    v = _eval("Bleach.S17E27.VOSTFR.1080p.WEBRiP.x265-KAF",
+              "Bleach.S17E01.MULTI.VFF.1080p.BluRay.AAC.2.0.x265-KAF")
+    assert "Même release" not in v.reason
+
+
+def test_same_group_other_resolution_or_codec_is_another_release():
+    for remote in ("F.2020.MULTI.VFF.2160p.WEB.EAC3.5.1.x264-FW",
+                   "F.2020.MULTI.VFF.1080p.WEB.EAC3.5.1.x265-FW"):
+        assert "Même release" not in _eval("F.2020.MULTI.VFF.1080p.WEB.EAC3.5.1.x264-FW", remote).reason
+
+
+def test_notag_is_not_a_group():
+    v = _eval("F.2020.MULTI.VFF.1080p.WEB.EAC3.5.1.x264-NoTag",
+              "F.2020.MULTI.VFF.1080p.WEB.AAC.2.0.x264-NOTAG")
+    assert "Même release" not in v.reason
+
+
+def test_audio_description_is_not_an_edition():
+    v = _eval("The.Witcher.S04E01.MULTi.1080p.WEB.EAC3.5.1.x264-ABC",
+              "The.Witcher.S04.AD.MULTI.VFF.1080p.WEB.EAC3.5.1.x264-XYZ")
+    assert v.status != "slot_free"
+
+
+def test_local_quality_reads_the_episode_file_name():
+    from nfogen.quality import build_quality
+
+    title_only = build_quality("Kaiju No. 8", fallback_language_names=["French"])
+    path = "/tv/Kaiju No. 8 (2024) - S01E01 - Pilot [Bluray-1080p][AAC 2.0][x265]-KAF.mkv"
+    quality = slots.local_quality(title_only, [path])
+    assert quality.source == "BLURAY" and quality.resolution == 1080
+    assert quality.languages == title_only.languages
+    v = verdict_for(quality, None,
+                    [TorznabRelease(title="Kaiju.No.8.S01.MULTI.VFF.1080p.BluRay.HDLight.AAC.2.0.x265-KAF",
+                                    guid="g", link="l")], RULES)
+    assert v.status == "beaten" and "Même release" in v.reason
+
+
+def test_local_quality_keeps_a_named_release_and_an_unreadable_file():
+    named = parse_release_name("F.2020.MULTI.VFF.1080p.WEB.EAC3.5.1.x264-FW")
+    assert slots.local_quality(named, ["/m/other [Bluray-2160p].mkv"]) is named
+    title_only = parse_release_name("Film")
+    assert slots.local_quality(title_only, ["/m/Film.mkv"]) is title_only
+    assert slots.local_quality(title_only, []) is title_only

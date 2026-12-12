@@ -3889,20 +3889,32 @@ def test_library_slot_uses_facts(reload_api, monkeypatch):
     assert item["status"] == "slot_free" and item["slot_code"] in ("OPTI-1080-SDR-WR", "OPTI-1080-SDR-BD")
 
 
-def test_library_slot_quality_falls_back_to_arr(reload_api, monkeypatch):
+def test_library_slot_reads_the_file_name(reload_api, monkeypatch):
+    path = "/m/Film (2020) [WEBDL-1080p][EAC3 5.1][x265]-T.mkv"
+    _conf_store(path, _conf_facts(4_000_000))
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case("x", [], paths=(path,), arr_quality="Bluray-1080p"),
+    ])
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert item["status"] == "slot_free" and item["slot_code"]
+
+
+def test_library_slot_never_guesses_from_arr_quality(reload_api, monkeypatch):
     _conf_store("/m/g.mkv", _conf_facts(4_000_000))
     _, client = _slot_client(reload_api, monkeypatch, [
         _slot_case("x", [], paths=("/m/g.mkv",), arr_quality="WEBDL-1080p"),
     ])
-    assert client.get("/gapscan/library").json()["items"][0]["status"] == "slot_free"
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert item["status"] is None and "source" in item["slot_reason"]
 
 
-def test_library_slot_arr_fallback_keeps_local_languages(reload_api, monkeypatch):
+def test_library_slot_file_name_keeps_local_languages(reload_api, monkeypatch):
     from dataclasses import replace
 
-    _conf_store("/m/g.mkv", _conf_facts(4_000_000))
+    path = "/m/Film (2020) [Bluray-1080p][EAC3 5.1][x265].mkv"
+    _conf_store(path, _conf_facts(4_000_000))
     item, result = _slot_case("x", [("F.2020.VO.1080p.BluRay.EAC3.5.1.x265-X", None)],
-                              paths=("/m/g.mkv",), arr_quality="Bluray-1080p")
+                              paths=(path,), arr_quality="Bluray-1080p")
     item = replace(item, local_quality=replace(item.local_quality, languages=["VFF", "VO"]))
     _, client = _slot_client(reload_api, monkeypatch, [(item, result)])
     got = client.get("/gapscan/library").json()["items"][0]

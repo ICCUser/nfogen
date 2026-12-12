@@ -603,7 +603,8 @@ def slot_warnings(paths: list[str], profile: str) -> list[str]:
     if result is None:
         return []
     facts = next((f for f in (_file_facts(p) for p in paths) if f), None)
-    verdict = slots.verdict_for(result.local_quality, facts, result.c411_matches, rules)
+    quality = slots.local_quality(result.local_quality, result.local_paths)
+    verdict = slots.verdict_for(quality, facts, result.c411_matches, rules)
     if verdict.status not in ("beaten", "no_slot"):
         return []
     return [_SLOT_PREFIX + verdict.reason]

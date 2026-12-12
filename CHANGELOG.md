@@ -11,6 +11,13 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ### Corrigé
 
+- Slots C411 : une release déjà sur C411 sous un autre nom (même groupe,
+  même résolution, même source, par exemple un « WEB x264 » devenu « WEBRip »)
+  est désormais « Battu » au lieu de « Slot libre ». « AD » (audiodescription)
+  n'est plus lu comme une édition spéciale. Une saison connue par son seul
+  titre est jugée d'après le nom de ses fichiers d'épisode, jamais d'après la
+  seule qualité Sonarr/Radarr (« Non vérifié » si le nom ne dit rien).
+
 - Le service pouvait perdre l'accès à sa base (« disk I/O error », configuration
   affichée vide) quand un autre programme ouvrait puis refermait `nfogen.db`
   pendant qu'il tournait : chaque nouvelle connexion lui faisait perdre ses

@@ -295,7 +295,7 @@
         "compat": {"label": "Compatibilité", "audio": "lossy", "max_channels": null, "audio_codec_order": ["aac", "eac3"]}
       },
       "main_slots": ["COMPAT-01", "OPTI-1080-SDR-BD", "HCOPT-2160-WR-H265-HDR"],
-      "special_editions": {"UNCUT": "UNCUT", "THEATRICAL": "THEATRICAL", "EXTENDED": "EXTENDED", "DIRECTOR'S CUT": "DIRECTOR'?S[. ]CUT", "IMAX": "IMAX", "OPEN MATTE": "OPEN[. ]MATTE", "REMASTERED": "REMASTERED", "HYBRID": "HYBRID", "AD": "AD"},
+      "special_editions": {"UNCUT": "UNCUT", "THEATRICAL": "THEATRICAL", "EXTENDED": "EXTENDED", "DIRECTOR'S CUT": "DIRECTOR'?S[. ]CUT", "IMAX": "IMAX", "OPEN MATTE": "OPEN[. ]MATTE", "REMASTERED": "REMASTERED", "HYBRID": "HYBRID"},
       "slots": [
         {"code": "PURE-UHD-REMUX", "profile": "pure", "resolution": "2160", "families": ["remux"], "codecs": ["h265"], "hdr": "any", "source_order": "pure"},
         {"code": "PURE-UHD-BDMV", "profile": "pure", "resolution": "2160", "families": ["bdmv"], "codecs": ["h265"], "hdr": "any", "source_order": "pure"},

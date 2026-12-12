@@ -310,7 +310,8 @@ def _gapscan_missing() -> tuple[Optional[int], Optional[float]]:
         if getattr(r.status, "value", r.status) == "error":
             continue
         item_facts = next((facts[p] for p in r.local_paths if facts.get(p)), None)
-        verdict = slots.verdict_for(r.local_quality, item_facts, r.c411_matches, rules)
+        quality = slots.local_quality(r.local_quality, r.local_paths)
+        verdict = slots.verdict_for(quality, item_facts, r.c411_matches, rules)
         missing += verdict.status in _UPLOAD_VERDICTS
     return missing, saved_at
 

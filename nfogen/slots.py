@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+import os
+import re
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any, Literal, Optional
 
-from .quality import ReleaseQuality
+from .quality import ReleaseQuality, build_quality
 from .slot_features import ReleaseFeatures, features_from_name, language_label, local_features
 from .torznab_client import TorznabRelease
 
@@ -221,7 +223,29 @@ def _evaluate_cached(
     return _evaluate(local, list(remotes), _RULES_BY_KEY[rules_key])
 
 
+# Une meme release peut changer de famille en passant sur le tracker (un
+# "WEB x264" y devient souvent "WEBRip") : seules ces familles se confondent.
+_SAME_RELEASE_KIND = {"webdl": "web", "webrip": "web", "bd": "bluray", "hdlight": "bluray", "4kl": "bluray"}
+
+
+def _same_release(local: ReleaseFeatures, remote: ReleaseFeatures) -> bool:
+    """Meme groupe, meme resolution, meme type de source, meme edition, et
+    meme codec quand les deux sont connus : c'est la release elle-meme."""
+    if local.group is None or remote.group != local.group or local.family is None:
+        return False
+    return (
+        remote.resolution == local.resolution
+        and _SAME_RELEASE_KIND.get(remote.family or "", remote.family)
+        == _SAME_RELEASE_KIND.get(local.family, local.family)
+        and remote.edition == local.edition
+        and (remote.codec is None or local.codec is None or remote.codec == local.codec)
+    )
+
+
 def _evaluate(local: ReleaseFeatures, remotes: list[ReleaseFeatures], rules: dict[str, Any]) -> SlotVerdict:
+    twin = next((r for r in remotes if _same_release(local, r)), None)
+    if twin is not None:
+        return SlotVerdict("beaten", reason=f"Même release que {twin.name} : déjà sur C411")
     missing = [label for label, value in (("résolution", local.resolution), ("source", local.family),
                                           ("codec", local.codec)) if value is None]
     if missing:
@@ -254,6 +278,23 @@ def _evaluate(local: ReleaseFeatures, remotes: list[ReleaseFeatures], rules: dic
             best = (key, SlotVerdict(status, slot["code"], main, reason, estimated))  # type: ignore[arg-type]
     assert best is not None
     return best[1]
+
+
+_FILE_NAME_NOISE = re.compile(r"[\[\]\s]+")
+
+
+def local_quality(quality: ReleaseQuality, paths: list[str]) -> ReleaseQuality:
+    """Qualite locale a juger. Sans source dans le nom connu (une saison
+    Sonarr n'a souvent que son titre), lit le nom du premier fichier, ou
+    Sonarr/Radarr ecrivent source, codec et groupe ("[WEBDL-1080p][x264]-FW").
+    Les langues deja connues sont gardees. Rien de lisible : inchangee."""
+    if quality.source or not paths:
+        return quality
+    stem = os.path.splitext(os.path.basename(paths[0]))[0]
+    named = build_quality(_FILE_NAME_NOISE.sub(".", stem).strip("."), fallback_resolution=quality.resolution)
+    if not named.source:
+        return quality
+    return replace(named, languages=named.languages or quality.languages, multi=named.multi or quality.multi)
 
 
 def verdict_for(quality: ReleaseQuality, facts: Optional[dict[str, Any]], matches: list[TorznabRelease],

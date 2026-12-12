@@ -29,6 +29,7 @@ class ReleaseFeatures:
     language_tags: frozenset[str]
     edition: Optional[str]
     size: Optional[int] = None
+    group: Optional[str] = None  # groupe de release en minuscules, None si absent ou generique
 
 
 def _token(pattern: str) -> re.Pattern[str]:
@@ -103,6 +104,17 @@ def _resolution(value: Optional[int]) -> Optional[str]:
     return "sd"
 
 
+# Groupe : dernier "-XXX" du nom. NoTag et consorts ne designent personne.
+_GROUP_RE = re.compile(r"-([A-Za-z0-9]+)$")
+_GENERIC_GROUPS = {"notag", "nogrp", "nogroup"}
+
+
+def _group(name: str) -> Optional[str]:
+    match = _GROUP_RE.search(name.strip())
+    group = match.group(1).lower() if match else None
+    return None if group in _GENERIC_GROUPS else group
+
+
 def _family(name: str) -> Optional[str]:
     return next((family for family, regex in _FAMILIES if regex.search(name)), None)
 
@@ -142,6 +154,7 @@ def _features(quality: ReleaseQuality, editions: tuple[tuple[str, str], ...],
         ),
         edition=_edition(name, editions),
         size=size,
+        group=_group(name),
     )
 
 
