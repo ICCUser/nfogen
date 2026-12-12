@@ -11,6 +11,10 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ### Corrigé
 
+- Les demandes « Analyser » sont gardées en base : un redémarrage du service
+  ne les efface plus. L'analyse MediaInfo de fond ne relit plus chaque fichier
+  une deuxième fois pour le texte du .nfo, produit seulement à la préparation
+  d'un upload : environ deux fois plus rapide sur un partage réseau.
 - Slots C411 : une release déjà sur C411 sous un autre nom (même groupe,
   même résolution, même source, par exemple un « WEB x264 » devenu « WEBRip »)
   est désormais « Battu » au lieu de « Slot libre ». « AD » (audiodescription)

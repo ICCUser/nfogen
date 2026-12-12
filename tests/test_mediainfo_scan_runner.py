@@ -50,7 +50,7 @@ class _Recorder:
 
     def __call__(self, path: Path, *, force: bool = False, background: bool = False, need_text: bool = False):
         assert background is True
-        assert need_text is True  # l'analyse de fond prepare aussi le .nfo
+        assert need_text is False  # le .nfo est produit a la preparation d'un upload, pas en fond
         self.calls.append((Path(path).name, force))
         if Path(path).name in self.fail_on:
             raise RuntimeError("analyse impossible")
@@ -337,3 +337,31 @@ def test_facts_backfill_does_not_wait_between_batches():
     assert runner._wait_after("facts") is None
     assert runner._wait_after("analyzed") is None
     assert runner._wait_after("idle") == runner._IDLE_WAIT_SECONDS
+
+
+def _restart() -> None:
+    """Comme un redemarrage du service : la memoire du runner est perdue."""
+    runner.reset_for_tests()
+    runner.restore_requests()
+
+
+def test_analyse_requests_survive_a_restart(tmp_path, rec):
+    a, c = _file(tmp_path, "a.mkv"), _file(tmp_path, "c.mkv")
+    items = [_item("ka", [a], 300.0), _item("kc", [c], 100.0)]
+    library_inventory_store.save(items, 1.0)
+    assert runner.request(["kc"]) == 1
+    _restart()
+    runner.on_library_synced(items)
+    _drain()
+    assert rec.calls[0] == ("c.mkv", True)
+
+
+def test_finished_requests_are_not_replayed_after_a_restart(tmp_path, rec):
+    c = _file(tmp_path, "c.mkv")
+    items = [_item("kc", [c], 100.0)]
+    library_inventory_store.save(items, 1.0)
+    runner.request(["kc"])
+    _drain()
+    _restart()
+    _drain()
+    assert rec.calls == [("c.mkv", True)]

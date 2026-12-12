@@ -1,7 +1,8 @@
 """Analyse MediaInfo de la bibliotheque en tache de fond.
 
 Un seul fichier a la fois, dans un thread demon. Deux files :
-- prioritaire : fichiers demandes par l'action « Analyser » (analyse forcee) ;
+- prioritaire : fichiers demandes par l'action « Analyser » (analyse forcee),
+  gardes en base jusqu'a leur analyse pour survivre a un redemarrage ;
 - bibliotheque : fichiers jamais analyses ou perimes, remplie apres chaque
   synchro Bibliotheque reussie (`on_library_synced`), plus recents d'abord.
 
@@ -118,11 +119,37 @@ def request(keys: list[str]) -> int:
         _priority.extendleft(reversed(paths))
         _forced.update(paths)
         _refresh_total_locked()
+    _save_requests()
     _wake.set()
     return len(paths)
 
 
 _forced: set[str] = set()
+_current_forced = False
+
+
+def _save_requests() -> None:
+    """Garde en base les demandes « Analyser » pas encore terminees (celle
+    en cours comprise) : un redemarrage ne les perd pas."""
+    with _lock:
+        pending = [_current] if _current and _current_forced else []
+        pending += [p for p in _priority if p in _forced and p not in pending]
+    mediainfo_cache.set_requested_paths(pending)
+
+
+def restore_requests() -> None:
+    """Remet en tete de file les demandes « Analyser » gardees en base."""
+    paths = mediainfo_cache.requested_paths()
+    if not paths:
+        return
+    with _lock:
+        for path in paths:
+            with contextlib.suppress(ValueError):
+                _backlog.remove(path)
+        _priority.extendleft(reversed([p for p in paths if p not in _priority]))
+        _forced.update(paths)
+        _refresh_total_locked()
+    _wake.set()
 
 
 def prioritize(paths: list[str]) -> int:
@@ -187,7 +214,7 @@ def status() -> dict[str, Any]:
 
 
 def _pop() -> Optional[tuple[str, bool]]:
-    global _current
+    global _current, _current_forced
     with _lock:
         if _priority:
             path = _priority.popleft()
@@ -198,6 +225,7 @@ def _pop() -> Optional[tuple[str, bool]]:
         force = path in _forced
         _forced.discard(path)
         _current = path
+        _current_forced = force
         return path, force
 
 
@@ -254,15 +282,21 @@ def _analyze_one(path: str, force: bool) -> None:
             from . import extract
 
             analyze = extract.analyze_file
-        entry = analyze(Path(path), force=force, background=True, need_text=True)
+        # Sans le texte du .nfo : il demanderait une deuxieme lecture complete
+        # du fichier (souvent sur un partage reseau). Il est produit a la
+        # preparation d'un upload (extract_video_text), puis garde.
+        entry = analyze(Path(path), force=force, background=True, need_text=False)
         if entry is not None and entry.path != path:
             mediainfo_cache.adopt(entry.path, path)
     except Exception as exc:
         logger.warning("Analyse MediaInfo en echec (%s) : %s", type(exc).__name__, name)
     finally:
         with _lock:
+            was_forced = _current_forced
             _current = None
             _done_in_batch += 1
+        if was_forced:
+            _save_requests()
 
 
 def _revalidate_one() -> bool:
@@ -361,6 +395,7 @@ def start() -> None:
     if _thread is not None and _thread.is_alive():
         return
     _stop.clear()
+    restore_requests()
     _thread = threading.Thread(target=_loop, daemon=True, name="mediainfo-scan")
     _thread.start()
 

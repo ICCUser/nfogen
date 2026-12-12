@@ -551,10 +551,11 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
   sélection multiple.
 - **Analyse MediaInfo de fond** — chaque fichier de la bibliothèque est
   analysé une fois, en tâche de fond, et le résultat est gardé en base :
-  l'aperçu et la mise en scène deviennent quasi immédiats sur un fichier
-  déjà analysé. L'analyse se met en pause d'elle-même pendant un upload
-  et peut être suspendue depuis la page « Tâches » ; « Analyser » sur une
-  sélection la fait passer en premier.
+  l'aperçu devient quasi immédiat sur un fichier déjà analysé (le texte
+  du .nfo, lui, est produit à la première mise en scène, puis gardé).
+  L'analyse se met en pause d'elle-même pendant un upload et peut être
+  suspendue depuis la page « Tâches » ; « Analyser » sur une sélection la
+  fait passer en premier, et la demande survit à un redémarrage.
 - **Webhook Radarr/Sonarr** — à chaque import, renommage, ajout ou
   suppression, Radarr/Sonarr préviennent nfogen : la Bibliothèque se met
   à jour (une seule synchro par rafale, une saison complète comprise) et

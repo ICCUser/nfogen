@@ -30,6 +30,7 @@ from . import db
 logger = logging.getLogger("nfogen.mediainfo_cache")
 
 _PAUSED_KEY = "mediainfo_scan_paused"
+_REQUESTED_KEY = "mediainfo_scan_requested"
 _BATCH = 500
 _warned = False
 _warn_lock = threading.Lock()
@@ -405,6 +406,27 @@ def set_paused(value: bool) -> None:
         return
     try:
         db.set_meta(_PAUSED_KEY, "1" if value else "0")
+    except Exception as exc:
+        _warn(exc)
+
+
+def requested_paths() -> list[str]:
+    """Fichiers demandes par « Analyser » et pas encore analyses."""
+    if _conn() is None:
+        return []
+    try:
+        value = json.loads(db.get_meta(_REQUESTED_KEY) or "[]")
+    except Exception as exc:
+        _warn(exc)
+        return []
+    return [p for p in value if isinstance(p, str)] if isinstance(value, list) else []
+
+
+def set_requested_paths(paths: list[str]) -> None:
+    if _conn() is None:
+        return
+    try:
+        db.set_meta(_REQUESTED_KEY, json.dumps(paths))
     except Exception as exc:
         _warn(exc)
 
