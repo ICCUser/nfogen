@@ -171,6 +171,11 @@ def _check_audio(facts: dict[str, Any], rules: dict[str, Any], out: dict[str, li
             out["unverified"].append("Langue d'une piste audio non indiquée")
         elif any(not s.get("language") and not s.get("forced") for s in subtitles):
             out["unverified"].append("Langue d'une piste de sous-titres non indiquée")
+        elif any(_language_tag(s.get("language"), codes) in french for s in subtitles):
+            out["warnings"].append(
+                "Seuls des sous-titres français marqués forcés : à vérifier, ils doivent être "
+                "complets (VOSTFR)"
+            )
         else:
             out["refusals"].append("Ni piste audio française ni sous-titres français complets (VOSTFR)")
 

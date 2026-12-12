@@ -109,10 +109,13 @@ def test_no_french_audio_no_fr_subs_refused():
     assert "Ni piste audio française ni sous-titres français complets (VOSTFR)" in v.refusals
 
 
-def test_forced_fr_subs_do_not_count():
+def test_lone_forced_fr_subs_only_warn():
+    """Seule piste FR marquee forcee : souvent des sous-titres complets mal
+    marques, donc un avertissement a verifier, pas un refus."""
     v = check_file(_facts(audio=[{"language": "en", "channels": 6, "codec": "AC-3"}],
                           subs=[{"language": "fr", "forced": True}]), _q("BLURAY"), RULES)
-    assert v.status == "non_conforme"
+    assert v.status == "conforme"
+    assert any("marqués forcés" in w for w in v.warnings)
 
 
 def test_full_fr_subs_ok():
