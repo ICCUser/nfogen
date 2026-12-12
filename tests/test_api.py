@@ -3609,3 +3609,111 @@ def test_mediainfo_scan_task_is_not_cancellable(reload_api):
         task = client.get("/tasks").json()["active"][0]
         assert task["cancellable"] is False
         assert client.post(f"/tasks/{handle.id}/cancel").status_code == 409
+
+
+# --------------------------------------------------------------------------- #
+# Webhook Radarr/Sonarr (/webhooks/{source}) : HTTP Basic, mot de passe =
+# NFOGEN_WEBHOOK_SECRET, identifiant libre
+# --------------------------------------------------------------------------- #
+_WEBHOOK_SECRET = "s3cret-webhook"
+
+
+@pytest.fixture
+def webhook_api(reload_api, monkeypatch):
+    from nfogen import arr_webhook
+
+    mod = reload_api(NFOGEN_WEBHOOK_SECRET=_WEBHOOK_SECRET, NFOGEN_API_TOKEN="tok")
+    calls: list[tuple[str, object]] = []
+
+    def fake_receive(source, payload, *, now=None):
+        calls.append((source, payload))
+        return "queued"
+
+    monkeypatch.setattr(arr_webhook, "receive", fake_receive)
+    return TestClient(mod.app), calls
+
+
+def test_webhook_accepts_basic_auth_any_username(webhook_api):
+    client, calls = webhook_api
+    payload = {"eventType": "Download", "movieFile": {"path": "/m/a.mkv"}}
+    resp = client.post("/webhooks/radarr", json=payload, auth=("peu-importe", _WEBHOOK_SECRET))
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "queued"}
+    assert calls == [("radarr", payload)]
+
+
+def test_webhook_rejects_wrong_password_without_logging_it(webhook_api, caplog):
+    client, calls = webhook_api
+    caplog.set_level(logging.DEBUG)
+    resp = client.post("/webhooks/sonarr", json={"eventType": "Test"}, auth=("nfogen", "mauvais-mdp"))
+    assert resp.status_code == 401
+    assert resp.headers.get("www-authenticate", "").startswith("Basic")
+    assert "mauvais-mdp" not in caplog.text
+    assert _WEBHOOK_SECRET not in caplog.text
+    assert calls == []
+
+
+def test_webhook_rejects_missing_or_garbled_auth(webhook_api):
+    client, calls = webhook_api
+    assert client.post("/webhooks/radarr", json={}).status_code == 401
+    garbled = {"Authorization": "Basic %%%pas-du-base64"}
+    assert client.post("/webhooks/radarr", json={}, headers=garbled).status_code == 401
+    assert calls == []
+
+
+def test_webhook_rejects_api_token_as_bearer(webhook_api):
+    client, calls = webhook_api
+    bearer = {"Authorization": "Bearer tok"}
+    resp = client.post("/webhooks/radarr", json={"eventType": "Test"}, headers=bearer)
+    assert resp.status_code == 401
+    assert calls == []
+
+
+def test_webhook_secret_does_not_open_other_routes(webhook_api):
+    client, _ = webhook_api
+    resp = client.get("/tasks", auth=("nfogen", _WEBHOOK_SECRET))
+    assert resp.status_code == 401
+
+
+def test_webhook_disabled_without_secret(reload_api, monkeypatch):
+    from nfogen import arr_webhook
+
+    mod = reload_api(NFOGEN_WEBHOOK_SECRET=None, NFOGEN_API_TOKEN="tok")
+    calls: list = []
+    monkeypatch.setattr(arr_webhook, "receive", lambda *a, **k: calls.append(a) or "queued")
+    resp = TestClient(mod.app).post("/webhooks/radarr", json={"eventType": "Test"}, auth=("nfogen", ""))
+    assert resp.status_code == 503
+    assert "NFOGEN_WEBHOOK_SECRET" in resp.json()["detail"]
+    assert calls == []
+
+
+def test_webhook_unknown_source_404(webhook_api):
+    client, calls = webhook_api
+    resp = client.post("/webhooks/lidarr", json={"eventType": "Test"}, auth=("nfogen", _WEBHOOK_SECRET))
+    assert resp.status_code == 404
+    assert calls == []
+
+
+def test_webhook_non_json_body_ignored(webhook_api):
+    client, calls = webhook_api
+    resp = client.post("/webhooks/radarr", content=b"pas du json", auth=("nfogen", _WEBHOOK_SECRET))
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ignored"}
+    assert calls == []
+
+
+def test_webhook_body_over_1mib_rejected(webhook_api):
+    client, calls = webhook_api
+    big = b'{"eventType": "Test", "x": "' + b"a" * (2 * 1024 * 1024) + b'"}'
+    resp = client.post("/webhooks/radarr", content=big, auth=("nfogen", _WEBHOOK_SECRET),
+                       headers={"Content-Type": "application/json"})
+    assert resp.status_code == 413
+    assert calls == []
+
+
+def test_webhook_real_receive_never_500(reload_api):
+    mod = reload_api(NFOGEN_WEBHOOK_SECRET=_WEBHOOK_SECRET, NFOGEN_API_TOKEN="tok")
+    client = TestClient(mod.app)
+    for body in ([1, 2], {"eventType": None}, {"eventType": "Download", "movieFile": [1]}):
+        resp = client.post("/webhooks/sonarr", json=body, auth=("nfogen", _WEBHOOK_SECRET))
+        assert resp.status_code == 200

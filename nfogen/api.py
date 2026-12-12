@@ -26,6 +26,8 @@ Routes :
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import csv
 import hmac
 import io
@@ -56,6 +58,7 @@ from .tracker_pacer import TrackerBusy
 # doit continuer a demarrer normalement, /gapscan/* renvoie alors 501.
 try:
     from . import (
+        arr_webhook,
         commit_job_runner,
         dashboard,
         gapscan,
@@ -98,6 +101,10 @@ for _noisy in ("httpx", "httpcore"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 _API_TOKEN = os.environ.get("NFOGEN_API_TOKEN")
+# Secret dedie au webhook Radarr/Sonarr (mot de passe HTTP Basic). N'ouvre
+# QUE /webhooks/* ; vide ou absent : webhook desactive (503).
+_WEBHOOK_SECRET = os.environ.get("NFOGEN_WEBHOOK_SECRET") or None
+_WEBHOOK_MAX_BYTES = 1024 * 1024
 _CORS_ORIGINS = [o.strip() for o in os.environ.get("NFOGEN_CORS_ORIGINS", "").split(",") if o.strip()]
 _max_upload_mb = os.environ.get("NFOGEN_MAX_UPLOAD_MB")
 _MAX_UPLOAD_BYTES = int(_max_upload_mb) * 1024 * 1024 if _max_upload_mb else None
@@ -740,6 +747,7 @@ def _start_library_sync() -> None:
     if _GAPSCAN_AVAILABLE and library_inventory_store.is_configured():
         library_sync_runner.start(_LIBRARY_SYNC_INTERVAL_SECONDS)
         mediainfo_scan_runner.start()
+        arr_webhook.start()
 
 
 # --------------------------------------------------------------------------- #
@@ -1228,6 +1236,61 @@ def gapscan_mediainfo_resume() -> dict[str, Any]:
     _require_gapscan_available()
     mediainfo_scan_runner.set_paused(False)
     return mediainfo_scan_runner.status()
+
+
+# --------------------------------------------------------------------------- #
+# Webhook Radarr/Sonarr (Connexions -> Webhook) : voir arr_webhook.py
+# --------------------------------------------------------------------------- #
+def _webhook_password(authorization: Optional[str]) -> Optional[str]:
+    """Mot de passe d'un en-tete `Authorization: Basic ...` (identifiant
+    ignore), ou None si absent ou illisible."""
+    if not authorization or not authorization.startswith("Basic "):
+        return None
+    try:
+        decoded = base64.b64decode(authorization[len("Basic "):], validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return None
+    _, sep, password = decoded.partition(":")
+    return password if sep else None
+
+
+@app.post("/webhooks/{source}")
+async def arr_webhook_receive(
+    source: str, request: Request, authorization: Optional[str] = Header(default=None),
+) -> dict[str, str]:
+    _require_gapscan_available()
+    if source not in arr_webhook.SOURCES:
+        raise HTTPException(status_code=404, detail="Source de webhook inconnue.")
+    if _WEBHOOK_SECRET is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Webhook non configuré : définir NFOGEN_WEBHOOK_SECRET (voir README).",
+        )
+    password = _webhook_password(authorization)
+    if password is None or not hmac.compare_digest(password.encode("utf-8"), _WEBHOOK_SECRET.encode("utf-8")):
+        logger.warning("Webhook %s : identifiants refusés (%s)", source, _client_ip(request))
+        raise HTTPException(
+            status_code=401, detail="Identifiants du webhook invalides.",
+            headers={"WWW-Authenticate": 'Basic realm="nfogen-webhook"'},
+        )
+    declared = request.headers.get("content-length")
+    if declared is not None and declared.isdigit() and int(declared) > _WEBHOOK_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Message trop volumineux.")
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > _WEBHOOK_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Message trop volumineux.")
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return {"status": "ignored"}
+    try:
+        status = arr_webhook.receive(source, payload)
+    except Exception as exc:  # noqa: BLE001 -- jamais de 500 vers Radarr/Sonarr
+        logger.warning("Webhook %s : message non traité (%s)", source, type(exc).__name__)
+        status = "ignored"
+    return {"status": status}
 
 
 @app.post("/gapscan/library/refresh", dependencies=[Depends(require_token)])
