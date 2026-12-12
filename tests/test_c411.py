@@ -86,7 +86,34 @@ def test_video_nfo_states_the_release_name_explicitly():
     assert nfo.index(VALID_RELEASE_NAME) < nfo.index("General")
 
 
-def test_extract_video_text_stays_fast_when_video_metadata_already_complete(tmp_path: Path, monkeypatch):
+class _Track:
+    def __init__(self, track_type: str, **attrs) -> None:
+        self.track_type = track_type
+        for key, value in attrs.items():
+            setattr(self, key, value)
+
+    def __getattr__(self, name: str):
+        return None
+
+
+class _MI:
+    def __init__(self, *tracks: _Track) -> None:
+        self.tracks = list(tracks)
+
+
+def _video(**attrs) -> _MI:
+    base = {"height": 1080, "width": 1920, "format": "AVC", "bit_rate": 5_000_000, "frame_rate": "24.000"}
+    base.update(attrs)
+    return _MI(_Track("General"), _Track("Video", **base))
+
+
+def _mkv(tmp_path: Path) -> Path:
+    mkv = tmp_path / "t.mkv"
+    mkv.write_bytes(b"x")
+    return mkv
+
+
+def test_extract_video_text_stays_fast_when_video_metadata_already_complete(tmp_path: Path, fake_mediainfo):
     """Regression reelle (2026-09-04) : forcer parse_speed=1.0
     systematiquement faisait relire l'integralite de chaque fichier a
     chaque extraction (jusqu'a ~10 minutes sur un NAS pour un gros film),
@@ -96,32 +123,13 @@ def test_extract_video_text_stays_fast_when_video_metadata_already_complete(tmp_
     suivants pour ces cas)."""
     from nfogen import extract
 
-    mkv = tmp_path / "t.mkv"
-    mkv.write_bytes(b"x")
-    calls: list[dict] = []
+    fake = fake_mediainfo(quick=_video())
+    extract.extract_video_text(_mkv(tmp_path))
 
-    class _VideoTrack:
-        track_type = "Video"
-        bit_rate = 5_000_000  # deja isole en analyse rapide
-        frame_rate = "24.000"
-
-    def fake_parse(path, **kwargs):
-        calls.append(kwargs)
-        if kwargs.get("output") == "":
-            return "General\nComplete name : orig.mkv\n"
-
-        class _Result:
-            tracks = [_VideoTrack()]
-
-        return _Result()
-
-    monkeypatch.setattr("pymediainfo.MediaInfo.parse", fake_parse)
-    extract.extract_video_text(mkv)
-
-    assert all(c.get("parse_speed") != 1.0 for c in calls)
+    assert 1.0 not in fake.speeds("xml") + fake.speeds("text")
 
 
-def test_extract_video_text_escalates_to_full_scan_when_bit_rate_missing(tmp_path: Path, monkeypatch):
+def test_extract_video_text_escalates_to_full_scan_when_bit_rate_missing(tmp_path: Path, fake_mediainfo):
     """Le "Bit rate" de la piste Video est
     absent du rapport MediaInfo pour un fichier CRF (HandBrake) a plusieurs
     pistes audio, en analyse partielle (parse_speed par defaut de
@@ -133,214 +141,81 @@ def test_extract_video_text_escalates_to_full_scan_when_bit_rate_missing(tmp_pat
     precedent pour le cas courant, desormais rapide)."""
     from nfogen import extract
 
-    mkv = tmp_path / "t.mkv"
-    mkv.write_bytes(b"x")
-    calls: list[dict] = []
+    fake = fake_mediainfo(quick=_video(bit_rate=None))
+    extract.extract_video_text(_mkv(tmp_path))
 
-    class _VideoTrackNoBitRate:
-        track_type = "Video"
-        bit_rate = None  # non isole en analyse rapide
-        frame_rate = "24.000"
-
-    def fake_parse(path, **kwargs):
-        calls.append(kwargs)
-        if kwargs.get("output") == "":
-            return "General\nComplete name : orig.mkv\n"
-
-        class _Result:
-            tracks = [_VideoTrackNoBitRate()]
-
-        return _Result()
-
-    monkeypatch.setattr("pymediainfo.MediaInfo.parse", fake_parse)
-    extract.extract_video_text(mkv)
-
-    text_calls = [c for c in calls if c.get("output") == ""]
-    assert text_calls and text_calls[-1].get("parse_speed") == 1.0
+    assert fake.speeds("text") == [1.0]
 
 
-def test_extract_video_text_escalates_to_full_scan_when_frame_rate_missing(tmp_path: Path, monkeypatch):
+def test_extract_video_text_escalates_to_full_scan_when_frame_rate_missing(tmp_path: Path, fake_mediainfo):
     """Un clip court/inhabituel (ex. le clip de test genere par ffmpeg en
     CI, 1 seconde) peut laisser la frequence d'images incomplete en
     analyse rapide meme quand le debit est deja present -- escalade sur
     N'IMPORTE LEQUEL des deux champs manquants, pas seulement le debit."""
     from nfogen import extract
 
-    mkv = tmp_path / "t.mkv"
-    mkv.write_bytes(b"x")
-    calls: list[dict] = []
+    fake = fake_mediainfo(quick=_video(frame_rate=None))
+    extract.extract_video_text(_mkv(tmp_path))
 
-    class _VideoTrackNoFrameRate:
-        track_type = "Video"
-        bit_rate = 5_000_000
-        frame_rate = None  # non isole en analyse rapide
-
-    def fake_parse(path, **kwargs):
-        calls.append(kwargs)
-        if kwargs.get("output") == "":
-            return "General\nComplete name : orig.mkv\n"
-
-        class _Result:
-            tracks = [_VideoTrackNoFrameRate()]
-
-        return _Result()
-
-    monkeypatch.setattr("pymediainfo.MediaInfo.parse", fake_parse)
-    extract.extract_video_text(mkv)
-
-    text_calls = [c for c in calls if c.get("output") == ""]
-    assert text_calls and text_calls[-1].get("parse_speed") == 1.0
+    assert fake.speeds("text") == [1.0]
 
 
-def test_extract_video_text_falls_back_to_full_scan_when_quick_scan_raises(tmp_path: Path, monkeypatch):
+def test_extract_video_text_falls_back_to_full_scan_when_quick_scan_raises(tmp_path: Path, fake_mediainfo):
     """Si l'analyse rapide leve une exception (fichier/encodage pour
     lequel le mode rapide de MediaInfo est instable), jamais de plantage
     propage -- degrade proprement vers l'analyse complete, connue fiable."""
     from nfogen import extract
 
-    mkv = tmp_path / "t.mkv"
-    mkv.write_bytes(b"x")
-    calls: list[dict] = []
+    fake = fake_mediainfo(quick=_video(), quick_raises=True)
+    extract.extract_video_text(_mkv(tmp_path))
 
-    def fake_parse(path, **kwargs):
-        calls.append(kwargs)
-        if kwargs.get("output") == "":
-            return "General\nComplete name : orig.mkv\n"
-        if kwargs.get("parse_speed") == 0.5:
-            raise RuntimeError("analyse rapide instable sur ce fichier")
-
-        class _Result:
-            tracks = []
-
-        return _Result()
-
-    monkeypatch.setattr("pymediainfo.MediaInfo.parse", fake_parse)
-    text = extract.extract_video_text(mkv)
-
-    assert "General" in text
-    text_calls = [c for c in calls if c.get("output") == ""]
-    assert text_calls and text_calls[-1].get("parse_speed") == 1.0
+    assert fake.speeds("text") == [1.0]
 
 
-def test_extract_video_metadata_stays_fast_when_video_metadata_already_complete(tmp_path: Path, monkeypatch):
+def test_extract_video_metadata_stays_fast_when_video_metadata_already_complete(
+    tmp_path: Path, fake_mediainfo
+):
     """Meme regression/correctif que extract_video_text (voir la-bas), pour
     les donnees structurees consommees par l'heuristique anti-upscale
     (rules.upscale_warnings). Une seule analyse necessaire dans ce cas
     courant -- reutilise directement l'objet de l'analyse rapide."""
     from nfogen import extract
 
-    mkv = tmp_path / "t.mkv"
-    mkv.write_bytes(b"x")
-    calls: list[dict] = []
-
-    class _VideoTrack:
-        track_type = "Video"
-        bit_rate = 5_000_000
-        height = 1080
-        width = 1920
-        format = "AVC"
-        frame_rate = "24.000"
-
-    class _GeneralTrack:
-        track_type = "General"
-        title = None
-
-    def fake_parse(path, **kwargs):
-        calls.append(kwargs)
-
-        class _Result:
-            tracks = [_GeneralTrack(), _VideoTrack()]
-
-        return _Result()
-
-    monkeypatch.setattr("pymediainfo.MediaInfo.parse", fake_parse)
-    meta = extract.extract_video_metadata(mkv)
+    fake = fake_mediainfo(quick=_video())
+    meta = extract.extract_video_metadata(_mkv(tmp_path))
 
     assert meta["video_bit_rate"] == 5_000_000
-    assert len(calls) == 1  # une seule analyse necessaire
-    assert all(c.get("parse_speed") != 1.0 for c in calls)
+    assert fake.speeds("xml") == [0.5]  # une seule analyse necessaire
+    assert 1.0 not in fake.speeds("text")
 
 
-def test_extract_video_metadata_escalates_to_full_scan_when_bit_rate_missing(tmp_path: Path, monkeypatch):
+def test_extract_video_metadata_escalates_to_full_scan_when_bit_rate_missing(
+    tmp_path: Path, fake_mediainfo
+):
     """Un video_bit_rate manque a tort en analyse partielle laisse
     l'heuristique anti-upscale silencieusement inactive plutot que de
     deviner -- escalade en analyse complete pour le recuperer, UNIQUEMENT
     dans ce cas (voir le test precedent pour le cas courant)."""
     from nfogen import extract
 
-    mkv = tmp_path / "t.mkv"
-    mkv.write_bytes(b"x")
-    calls: list[dict] = []
-
-    class _VideoTrackNoBitRate:
-        track_type = "Video"
-        bit_rate = None
-        height = 1080
-        width = 1920
-        format = "AVC"
-        frame_rate = "24.000"
-
-    class _VideoTrackWithBitRate:
-        track_type = "Video"
-        bit_rate = 5_000_000
-        height = 1080
-        width = 1920
-        format = "AVC"
-        frame_rate = "24.000"
-
-    def fake_parse(path, **kwargs):
-        calls.append(kwargs)
-        if kwargs.get("parse_speed") == 1.0:
-
-            class _Result:
-                tracks = [_VideoTrackWithBitRate()]
-
-            return _Result()
-
-        class _Result:
-            tracks = [_VideoTrackNoBitRate()]
-
-        return _Result()
-
-    monkeypatch.setattr("pymediainfo.MediaInfo.parse", fake_parse)
-    meta = extract.extract_video_metadata(mkv)
+    fake = fake_mediainfo(quick=_video(bit_rate=None), full=_video())
+    meta = extract.extract_video_metadata(_mkv(tmp_path))
 
     assert meta["video_bit_rate"] == 5_000_000  # recupere via le scan complet
-    assert len(calls) == 2
-    assert calls[-1].get("parse_speed") == 1.0
+    assert fake.speeds("xml") == [0.5, 1.0]
 
 
-def test_extract_video_metadata_falls_back_to_full_scan_when_quick_scan_raises(tmp_path: Path, monkeypatch):
+def test_extract_video_metadata_falls_back_to_full_scan_when_quick_scan_raises(
+    tmp_path: Path, fake_mediainfo
+):
     """Meme filet de securite que extract_video_text (voir la-bas)."""
     from nfogen import extract
 
-    mkv = tmp_path / "t.mkv"
-    mkv.write_bytes(b"x")
-    calls: list[dict] = []
-
-    class _VideoTrack:
-        track_type = "Video"
-        bit_rate = 5_000_000
-        height = 1080
-        width = 1920
-        format = "AVC"
-        frame_rate = "24.000"
-
-    def fake_parse(path, **kwargs):
-        calls.append(kwargs)
-        if kwargs.get("parse_speed") == 0.5:
-            raise RuntimeError("analyse rapide instable sur ce fichier")
-
-        class _Result:
-            tracks = [_VideoTrack()]
-
-        return _Result()
-
-    monkeypatch.setattr("pymediainfo.MediaInfo.parse", fake_parse)
-    meta = extract.extract_video_metadata(mkv)
+    fake = fake_mediainfo(quick=_video(), quick_raises=True)
+    meta = extract.extract_video_metadata(_mkv(tmp_path))
 
     assert meta["video_bit_rate"] == 5_000_000
-    assert calls[-1].get("parse_speed") == 1.0
+    assert fake.speeds("xml")[-1] == 1.0
 
 
 def test_audio_tech_never_needs_a_full_scan(tmp_path: Path, monkeypatch):

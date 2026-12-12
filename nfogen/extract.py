@@ -6,11 +6,12 @@ finale est laissee aux profils (voir profiles/). On separe ainsi l'extraction
 """
 from __future__ import annotations
 
+import contextlib
 import re
 from pathlib import Path
 from typing import Any
 
-from . import formats
+from . import formats, mediainfo_cache
 
 AUDIO_EXTS = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".wma", ".alac"}
 VIDEO_EXTS = {".mkv", ".mp4", ".avi", ".m2ts", ".ts", ".mov", ".wmv", ".m4v"}
@@ -32,18 +33,116 @@ def _needs_full_scan(mi: Any) -> bool:
     return not (video.bit_rate and video.frame_rate)
 
 
-def _quick_scan(path: str) -> Any:
-    """Analyse RAPIDE (parse_speed=0.5, defaut pymediainfo) -- renvoie
-    `None` si elle echoue (fichier/encodage pour lequel le mode rapide de
-    MediaInfo est moins robuste que le mode complet), pour toujours
-    degrader proprement vers l'analyse complete plutot que de laisser une
-    exception se propager depuis cette seule verification preliminaire."""
+def _parse_xml(path: str, parse_speed: float) -> str:
+    """Sortie MediaInfo brute (XML) : `MediaInfo(xml)` redonne exactement
+    l'objet que `MediaInfo.parse(path, parse_speed=...)` aurait renvoye."""
     from pymediainfo import MediaInfo
 
+    return MediaInfo.parse(path, output="OLDXML", parse_speed=parse_speed)
+
+
+def _mediainfo_from_xml(xml: str) -> Any:
+    from pymediainfo import MediaInfo
+
+    return MediaInfo(xml)
+
+
+def _parse_text(path: str, parse_speed: float, full: bool) -> str:
+    """Sortie texte MediaInfo, fins de ligne normalisees, "Complete name"
+    NON reduit (voir _reduce_complete_name)."""
+    from pymediainfo import MediaInfo
+
+    text = MediaInfo.parse(path, output="", full=full, parse_speed=parse_speed)
+    if not isinstance(text, str):
+        text = str(text)
+    return text.replace("\r\n", "\n").strip("\n") + "\n"
+
+
+def _reduce_complete_name(text: str, source: Path) -> str:
+    """"Complete name" reduit au seul nom du fichier lu (jamais le chemin
+    local complet)."""
+    return _COMPLETE_NAME_RE.sub(lambda m: f"{m.group(1)}{source.name}", text, count=1)
+
+
+def _choose_xml(path: str) -> tuple[str, str]:
+    """Analyse RAPIDE d'abord (parse_speed=0.5, defaut pymediainfo), puis
+    COMPLETE (1.0) seulement si la piste video n'a pas encore son debit et
+    sa frequence d'images, ou si l'analyse rapide echoue (mode moins robuste
+    sur certains fichiers). Un fichier CRF (HandBrake) a plusieurs pistes
+    audio n'a pas de "Bit rate" video en analyse partielle, alors que C411
+    lit ce champ dans le .nfo ; forcer l'analyse complete a chaque fois
+    relisait en revanche chaque fichier en entier (plusieurs minutes sur un
+    NAS). Renvoie (xml, "quick" | "full")."""
     try:
-        return MediaInfo.parse(path, parse_speed=0.5)
+        xml = _parse_xml(path, 0.5)
+        if not _needs_full_scan(_mediainfo_from_xml(xml)):
+            return xml, "quick"
     except Exception:
-        return None
+        pass
+    return _parse_xml(path, 1.0), "full"
+
+
+def _summary(meta: dict[str, Any], mi: Any) -> dict[str, Any]:
+    general = next((t for t in mi.tracks if t.track_type == "General"), None)
+    duration = getattr(general, "duration", None) if general is not None else None
+    try:
+        duration_ms = int(float(duration)) if duration is not None else None
+    except (TypeError, ValueError):
+        duration_ms = None
+    return {
+        "video_width": meta.get("video_width"),
+        "video_height": meta.get("video_height"),
+        "video_format": meta.get("video_format"),
+        "video_bit_rate": meta.get("video_bit_rate"),
+        "frame_rate": meta.get("frame_rate"),
+        "hdr_format": meta.get("hdr_format"),
+        "audio_formats": [t.get("codec") for t in meta.get("audio_tracks", [])],
+        "audio_languages": meta.get("audio_languages"),
+        "subtitle_languages": meta.get("subtitle_languages"),
+        "duration_ms": duration_ms,
+    }
+
+
+def _fresh_analysis(source: Path) -> mediainfo_cache.Entry:
+    path = str(source)
+    xml, mode = _choose_xml(path)
+    text = _parse_text(path, 1.0 if mode == "full" else 0.5, False)
+    return mediainfo_cache.Entry(
+        path=path, fingerprint=mediainfo_cache.Fingerprint(source.name, -1, -1),
+        scan_mode=mode, xml=xml, text=text, analyzed_at=0.0, error=None, stale=False,
+    )
+
+
+def analyze_file(source: Path, *, force: bool = False, background: bool = False) -> mediainfo_cache.Entry:
+    """Analyse MediaInfo d'un fichier video, servie par le cache si le
+    fichier n'a pas change (meme nom, taille et date), sinon refaite puis
+    conservee. `force` ignore le cache. Une analyse de premier plan
+    (`background=False`) met l'analyse de fond en attente le temps qu'elle
+    dure. Fichier inaccessible au `stat()` : analyse directe, sans cache."""
+    source = Path(source)
+    path = str(source)
+    fp = mediainfo_cache.fingerprint_of(source)
+    if fp is not None and not force:
+        cached = mediainfo_cache.lookup(path, fp)
+        if cached is not None:
+            return cached
+    guard = contextlib.nullcontext() if background else mediainfo_cache.foreground()
+    with guard:
+        try:
+            entry = _fresh_analysis(source)
+        except Exception as exc:
+            if fp is not None:
+                mediainfo_cache.mark_error(
+                    path, fp, f"Analyse MediaInfo impossible ({type(exc).__name__}) : {source.name}"
+                )
+            raise
+    if fp is not None:
+        mi = _mediainfo_from_xml(entry.xml)
+        mediainfo_cache.store(
+            path, fp, scan_mode=entry.scan_mode, xml=entry.xml, text=entry.text,
+            summary=_summary(_metadata_from_mediainfo(mi, source), mi),
+        )
+    return entry
 
 
 def _video_files(source: Path) -> list[Path]:
@@ -52,32 +151,17 @@ def _video_files(source: Path) -> list[Path]:
 
 def extract_video_text(source: Path, *, full: bool = False) -> str:
     """Sortie texte MediaInfo d'un fichier video ; "Complete name" reduit au
-    seul nom de fichier (jamais le chemin local complet). Necessite libmediainfo."""
-    from pymediainfo import MediaInfo
-
+    seul nom de fichier (jamais le chemin local complet). Necessite libmediainfo.
+    `full=True` (option de profil, rare) : analyse directe, hors cache."""
     source = Path(source)
     if not source.is_file():
         raise FileNotFoundError(f"Fichier introuvable : {source}")
-    # Analyse RAPIDE d'abord (parse_speed=0.5, defaut pymediainfo) : verifie
-    # si le debit de la piste video est deja isole avant d'escalader vers
-    # une analyse COMPLETE (parse_speed=1.0). Un fichier CRF (HandBrake) a
-    # plusieurs pistes audio n'a pas de
-    # "Bit rate" video en analyse partielle (MediaInfo n'arrive pas a
-    # isoler la taille du flux video seul), meme si la valeur est
-    # parfaitement calculable en scannant tout le fichier -- C411 rejette
-    # l'upload car sa description "Generee automatiquement" lit ce champ
-    # dans le .nfo. MAIS forcer l'analyse complete SYSTEMATIQUEMENT causait
-    # une regression reelle (2026-09-04, "ca fait 10
-    # minutes") -- lecture integrale de chaque fichier a chaque extraction,
-    # meme quand l'analyse rapide suffisait deja (l'immense majorite des
-    # cas). L'analyse complete ne se declenche desormais que si necessaire.
-    quick = _quick_scan(str(source))
-    parse_speed = 1.0 if (quick is None or _needs_full_scan(quick)) else 0.5
-    text = MediaInfo.parse(str(source), output="", full=full, parse_speed=parse_speed)
-    if not isinstance(text, str):
-        text = str(text)
-    text = text.replace("\r\n", "\n").strip("\n") + "\n"
-    return _COMPLETE_NAME_RE.sub(lambda m: f"{m.group(1)}{source.name}", text, count=1)
+    if full:
+        xml, mode = _choose_xml(str(source))
+        text = _parse_text(str(source), 1.0 if mode == "full" else 0.5, True)
+    else:
+        text = analyze_file(source).text
+    return _reduce_complete_name(text, source)
 
 
 def extract_video_dir_text(source: Path, *, full: bool = False) -> str:
@@ -92,17 +176,11 @@ def extract_video_dir_text(source: Path, *, full: bool = False) -> str:
 def extract_video_metadata(source: Path) -> dict[str, Any]:
     """Donnees video structurees (MediaInfo), utilisees par les validateurs
     de profil (cross-check release_name/fichier) et `name_proposal`."""
-    from pymediainfo import MediaInfo
-
     source = Path(source)
-    # Meme logique que extract_video_text (voir la-bas) : analyse rapide
-    # d'abord, escalade en analyse complete UNIQUEMENT si le debit video
-    # manque (consomme par l'heuristique anti-upscale,
-    # rules.upscale_warnings) -- reutilise directement l'objet de l'analyse
-    # rapide quand elle suffit deja (une seule analyse dans le cas courant).
-    mi = _quick_scan(str(source))
-    if mi is None or _needs_full_scan(mi):
-        mi = MediaInfo.parse(str(source), parse_speed=1.0)
+    return _metadata_from_mediainfo(_mediainfo_from_xml(analyze_file(source).xml), source)
+
+
+def _metadata_from_mediainfo(mi: Any, source: Path) -> dict[str, Any]:
     video = next((t for t in mi.tracks if t.track_type == "Video"), None)
     general = next((t for t in mi.tracks if t.track_type == "General"), None)
     frame_rate = None

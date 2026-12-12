@@ -1,5 +1,5 @@
-"""Tests de nfogen.extract.extract_video_metadata (mediainfo mocke via
-`pymediainfo.MediaInfo.parse`, aucun fichier/reseau reel)."""
+"""Tests de nfogen.extract.extract_video_metadata (acces MediaInfo
+simules via conftest.FakeMediaInfoBackend, aucun fichier/reseau reel)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -34,8 +34,9 @@ def _video_track() -> _FakeTrack:
 
 
 def _mock_parse(monkeypatch: pytest.MonkeyPatch, tracks: list[_FakeTrack]) -> None:
-    fake = _FakeMediaInfo(tracks)
-    monkeypatch.setattr("pymediainfo.MediaInfo.parse", lambda *a, **k: fake)
+    from conftest import FakeMediaInfoBackend
+
+    FakeMediaInfoBackend(monkeypatch, quick=_FakeMediaInfo(tracks))
 
 
 def test_extract_video_metadata_returns_audio_tracks_detail(monkeypatch):

@@ -59,3 +59,44 @@ def _isolated_data_dir(tmp_path, monkeypatch):
     task_manager.reset_for_tests()
     mediainfo_cache.reset_for_tests()
     _reset_dashboard()
+
+
+class FakeMediaInfoBackend:
+    """Remplace les trois acces MediaInfo d'extract (`_parse_xml`,
+    `_mediainfo_from_xml`, `_parse_text`) : aucune bibliotheque native,
+    appels enregistres dans `calls` sous la forme (`"xml"|"text"`, vitesse)."""
+
+    def __init__(self, monkeypatch, *, quick, full=None, quick_raises=False,
+                 text="General\nComplete name : orig.mkv\n"):
+        from nfogen import extract
+
+        self.calls: list[tuple[str, float]] = []
+        self.quick = quick
+        self.full = full if full is not None else quick
+        self.quick_raises = quick_raises
+        self.text = text
+        monkeypatch.setattr(extract, "_parse_xml", self._parse_xml)
+        monkeypatch.setattr(extract, "_mediainfo_from_xml", self._from_xml)
+        monkeypatch.setattr(extract, "_parse_text", self._parse_text)
+
+    def _parse_xml(self, path, parse_speed):
+        self.calls.append(("xml", parse_speed))
+        if parse_speed == 0.5 and self.quick_raises:
+            raise RuntimeError("analyse rapide instable sur ce fichier")
+        return "<fake-quick/>" if parse_speed == 0.5 else "<fake-full/>"
+
+    def _from_xml(self, xml):
+        return self.quick if xml == "<fake-quick/>" else self.full
+
+    def _parse_text(self, path, parse_speed, full):
+        self.calls.append(("text", parse_speed))
+        return self.text
+
+    def speeds(self, kind):
+        return [s for k, s in self.calls if k == kind]
+
+
+@pytest.fixture
+def fake_mediainfo(monkeypatch):
+    """`fake_mediainfo(quick=..., full=..., quick_raises=..., text=...)`."""
+    return lambda **kw: FakeMediaInfoBackend(monkeypatch, **kw)
