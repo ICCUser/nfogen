@@ -224,3 +224,44 @@ def test_schema_version_3_adds_mediainfo_cache_to_v2_db(monkeypatch):
     assert {"path", "file_name", "size_bytes", "mtime_ns", "xml", "text", "stale", "error"} <= cols
     indexes = {r[1] for r in conn.execute("PRAGMA index_list(mediainfo_cache)")}
     assert "idx_mediainfo_cache_fingerprint" in indexes
+
+
+def test_new_connection_never_reopens_existing_db_file(monkeypatch):
+    """Ouvrir puis fermer un descripteur sur nfogen.db supprimerait, sous
+    Linux, tous les verrous fcntl que SQLite tient deja sur ce fichier dans
+    ce processus : un autre processus qui ouvre puis ferme la base se
+    croirait alors seul, supprimerait le journal WAL, et le service
+    perdrait l'acces a sa base ("disk I/O error")."""
+    db.connect()  # premiere connexion : cree le fichier
+    path = str(db.db_path())
+    opened: list[str] = []
+    real_open = os.open
+    monkeypatch.setattr(os, "open", lambda p, *a, **k: (opened.append(str(p)), real_open(p, *a, **k))[1])
+
+    t = threading.Thread(target=db.connect)  # nouveau thread = nouvelle connexion
+    t.start()
+    t.join(timeout=5)
+
+    assert path not in opened
+
+
+@pytest.mark.skipif(os.name != "posix", reason="verrous fcntl : comportement propre a Linux")
+def test_other_process_closing_keeps_wal(tmp_path):
+    import subprocess
+    import sys
+
+    conn = db.connect()
+    conn.execute("CREATE TABLE IF NOT EXISTS t (x)")
+    conn.execute("INSERT INTO t VALUES (1)")
+    conn.commit()
+    t = threading.Thread(target=db.connect)  # declenche un _open() supplementaire
+    t.start()
+    t.join(timeout=5)
+    wal = str(db.db_path()) + "-wal"
+    code = (
+        f"import sqlite3; c = sqlite3.connect({str(db.db_path())!r}); "
+        "c.execute('select count(*) from t').fetchone(); c.close()"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
+    assert os.path.exists(wal)
+    assert conn.execute("SELECT count(*) FROM t").fetchone()[0] == 1

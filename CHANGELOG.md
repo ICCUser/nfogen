@@ -9,6 +9,14 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Corrigé
+
+- Le service pouvait perdre l'accès à sa base (« disk I/O error », configuration
+  affichée vide) quand un autre programme ouvrait puis refermait `nfogen.db`
+  pendant qu'il tournait : chaque nouvelle connexion lui faisait perdre ses
+  verrous sur le fichier. Aucune donnée n'était perdue ; un redémarrage du
+  service suffisait.
+
 ### Ajouté
 
 - Webhook Radarr/Sonarr (`POST /webhooks/radarr`, `/webhooks/sonarr`) : un

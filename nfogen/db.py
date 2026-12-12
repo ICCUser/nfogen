@@ -170,9 +170,18 @@ def db_path() -> Path:
 def _open() -> sqlite3.Connection:
     path = db_path()
     # Cree le fichier en 0600 avant le premier sqlite3.connect (le chmod
-    # complete : umask). No-op tolere sous Windows.
-    fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
-    os.close(fd)
+    # complete : umask). No-op tolere sous Windows. JAMAIS d'ouverture d'un
+    # fichier deja existant : sous Linux, fermer un descripteur sur
+    # nfogen.db supprime tous les verrous fcntl que SQLite tient sur ce
+    # fichier dans le processus. Un autre processus qui ouvre puis ferme la
+    # base se croirait alors seul et supprimerait le journal WAL, et le
+    # service perdrait l'acces a sa base ("disk I/O error").
+    if not path.exists():
+        try:
+            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+            os.close(fd)
+        except FileExistsError:
+            pass
     try:
         os.chmod(path, 0o600)
     except OSError:
