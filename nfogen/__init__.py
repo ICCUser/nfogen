@@ -15,7 +15,7 @@ from .registry import (
 
 # Garder en phase avec pyproject.toml et frontend/package.json a chaque version
 # (les metadonnees d'un venv installe en mode editable peuvent etre perimees).
-__version__ = "2.3.0"
+__version__ = "2.4.0"
 __all__ = [
     "generate",
     "detect_category",

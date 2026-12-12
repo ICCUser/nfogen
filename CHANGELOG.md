@@ -9,6 +9,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+## [2.4.0] - 2026-12-12
+
 ### Corrigé
 
 - Les demandes « Analyser » sont gardées en base : un redémarrage du service

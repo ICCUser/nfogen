@@ -22,12 +22,12 @@ C411. Historique détaillé des changements : `git log`.
   intégrité, régulateur de requêtes C411 adaptatif.
 - **Cache MediaInfo + analyse de fond de la bibliothèque** : fait (non
   publié).
-- **Webhook Radarr/Sonarr** : fait (non publié). Synchro Bibliothèque et
+- **Webhook Radarr/Sonarr** : fait (2.4.0). Synchro Bibliothèque et
   analyse MediaInfo déclenchées à l'import.
-- **Conformité C411** : fait (non publié). Chaque titre est classé selon
+- **Conformité C411** : fait (2.4.0). Chaque titre est classé selon
   les règles techniques du tracker ; l'aperçu et l'envoi refusent un
   fichier non conforme.
-- **Slots C411** : fait (non publié). Le statut de la Bibliothèque dit
+- **Slots C411** : fait (2.4.0). Le statut de la Bibliothèque dit
   quel slot un fichier prendrait et s'il bat la version en ligne.
 
 - **Droits d'accès multi-utilisateurs** : fait. Scope réduit à plusieurs
