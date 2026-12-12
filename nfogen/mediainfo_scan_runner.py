@@ -65,14 +65,21 @@ _thread: Optional[threading.Thread] = None
 
 
 def files_from_library(items: list[LibraryItem]) -> list[ExpectedFile]:
-    """Fichiers attendus d'apres l'inventaire Radarr/Sonarr (items dont le
-    chemin local est resolu). Une autre source (Lidarr) produira aussi des
+    """Fichiers attendus d'apres l'inventaire Radarr/Sonarr : chemins
+    calcules a la synchro (`file_paths`), a defaut ceux du dernier scan
+    tracker s'ils sont resolus. Une autre source (Lidarr) produira aussi des
     `ExpectedFile`."""
     return [
         ExpectedFile(path, item.key, item.added_at)
-        for item in items if item.path_resolved
-        for path in item.local_paths
+        for item in items
+        for path in item_paths(item)
     ]
+
+
+def item_paths(item: LibraryItem) -> list[str]:
+    if item.file_paths:
+        return list(item.file_paths)
+    return list(item.local_paths) if item.path_resolved else []
 
 
 def on_library_synced(items: list[LibraryItem]) -> None:

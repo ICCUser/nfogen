@@ -27,6 +27,7 @@ from typing import Any, Callable, Optional
 from . import upload_history_store
 from .gapscan import GapResult, GapStatus, genre_of, movie_key, series_key
 from .name_proposal import extract_team_tag
+from .path_mapping import resolve_path
 from .quality import ReleaseQuality, build_quality
 from .radarr_client import RadarrClient
 from .seed_match import find_seed_match
@@ -87,6 +88,12 @@ class LibraryItem:
     # plus gros -- la taille seule n'explique pas tout, mais reste une
     # information utile a avoir sous les yeux.
     size_bytes: Optional[int] = None
+    # Chemins locaux de chaque fichier d'apres Radarr/Sonarr et les tables de
+    # correspondance de chemins (simple substitution de prefixe, sans acces
+    # disque) -- connus meme pour un titre jamais verifie sur le tracker,
+    # contrairement a `local_paths` (resultat du dernier scan). Sert a
+    # l'analyse MediaInfo de fond (mediainfo_scan_runner.py).
+    file_paths: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -283,6 +290,8 @@ def list_library(
     sonarr: Optional[SonarrClient] = None,
     previous_results: Optional[list[GapResult]] = None,
     profile: str = "c411",
+    radarr_path_mappings: Optional[dict[str, str]] = None,
+    sonarr_path_mappings: Optional[dict[str, str]] = None,
 ) -> list[LibraryItem]:
     """Inventaire local complet (`radarr`/`sonarr` optionnels, l'un ou
     l'autre ou les deux) -- synchrone, jamais de tache de fond : uniquement
@@ -297,7 +306,10 @@ def list_library(
     Bibliotheque/Scan).
 
     `profile` : quel profil de tracker pour classer `tracker_genre`
-    (gapscan.genre_of, categories Torznab namespacees par profil)."""
+    (gapscan.genre_of, categories Torznab namespacees par profil).
+
+    `radarr_path_mappings`/`sonarr_path_mappings` : correspondances de
+    chemins (voir path_mapping.py) pour `LibraryItem.file_paths`."""
     previous_by_key = {_previous_key(r): r for r in (previous_results or [])}
 
     items: list[LibraryItem] = []
@@ -325,6 +337,8 @@ def list_library(
                     key=key,
                     team=movie_team,
                     size_bytes=movie.size_bytes,
+                    file_paths=[resolve_path(movie.remote_path, radarr_path_mappings or {})]
+                    if movie.remote_path else [],
                     **_scan_fields(previous, profile, movie_quality, movie_team, movie.size_bytes),
                 )
             )
@@ -357,6 +371,7 @@ def list_library(
                     key=key,
                     team=season_team,
                     size_bytes=season.size_bytes,
+                    file_paths=[resolve_path(p, sonarr_path_mappings or {}) for p in season.remote_paths],
                     **_scan_fields(previous, profile, season_quality, season_team, season.size_bytes),
                 )
             )

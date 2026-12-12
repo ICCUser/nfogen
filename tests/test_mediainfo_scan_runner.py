@@ -290,3 +290,9 @@ def test_status_idle_by_default():
     assert st["state"] == "idle"
     assert st["queued"] == 0
     assert st["current"] is None
+
+
+def test_files_from_library_uses_mapped_paths_of_unscanned_items():
+    item = _item("a", [], resolved=False)
+    item.file_paths = ["/mnt/films/a.mkv"]
+    assert [f.path for f in runner.files_from_library([item])] == ["/mnt/films/a.mkv"]

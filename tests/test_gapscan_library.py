@@ -527,3 +527,38 @@ def test_sort_library_items_none_sort_returns_items_unchanged():
     b = _library_item(key="b")
     result = gapscan_library.sort_library_items([a, b], None, "asc")
     assert result == [a, b]
+
+
+def test_list_library_maps_file_paths_without_touching_disk(monkeypatch):
+    """Chemins locaux de TOUS les fichiers (analyse MediaInfo de fond), y
+    compris d'un titre jamais verifie sur le tracker : simple substitution de
+    prefixe, aucun acces disque."""
+    import os
+
+    def no_stat(*a, **k):
+        raise AssertionError("aucun acces disque attendu")
+
+    monkeypatch.setattr(os.path, "isfile", no_stat)
+    movie = RadarrMovieFile(movie_id=1, title="Movie", year=2020, imdb_id="tt001", tmdb_id=1,
+                            remote_path="/data/movies/Movie (2020)/Movie.mkv")
+    season = SonarrSeasonFile(
+        series_id=7, title="Show", year=2019, tvdb_id=99, imdb_id=None, season_number=1,
+        episode_file_count=2, remote_paths=["/tv/Show/S01E01.mkv", "/tv/Show/S01E02.mkv"],
+    )
+    items = gapscan_library.list_library(
+        radarr=_FakeRadarr([movie]), sonarr=_FakeSonarr([season]),
+        radarr_path_mappings={"/data/movies": "/mnt/films"},
+        sonarr_path_mappings={"/tv": "/mnt/series"},
+    )
+    movie_item = next(i for i in items if i.media_type == "movie")
+    season_item = next(i for i in items if i.media_type == "series")
+    assert movie_item.file_paths == ["/mnt/films/Movie (2020)/Movie.mkv"]
+    assert season_item.file_paths == ["/mnt/series/Show/S01E01.mkv", "/mnt/series/Show/S01E02.mkv"]
+    assert movie_item.local_paths == []  # jamais verifie : chemins du scan toujours vides
+
+
+def test_apply_scan_results_keeps_file_paths():
+    movie = RadarrMovieFile(movie_id=1, title="Movie", year=2020, imdb_id="tt001", tmdb_id=1,
+                            remote_path="/m/Movie.mkv")
+    items = gapscan_library.list_library(radarr=_FakeRadarr([movie]), sonarr=None)
+    assert gapscan_library.apply_scan_results(items, [])[0].file_paths == ["/m/Movie.mkv"]

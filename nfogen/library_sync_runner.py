@@ -100,6 +100,8 @@ def sync_now(radarr: Optional[Any] = None, sonarr: Optional[Any] = None) -> Opti
                 items = gapscan_library.list_library(
                     radarr=radarr, sonarr=sonarr,
                     previous_results=gapscan_runner.results(), profile=_PROFILE,
+                    radarr_path_mappings=gapscan_config_store.effective_radarr_path_mappings(),
+                    sonarr_path_mappings=gapscan_config_store.effective_sonarr_path_mappings(),
                 )
             finally:
                 if owns_clients:
