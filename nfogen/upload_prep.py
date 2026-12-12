@@ -19,11 +19,13 @@ from typing import Any, Callable, Optional
 
 from . import (
     c411_upload_options,
+    conformity,
     engine,
     extract,
     file_staging,
     gapscan_config_store,
     gapscan_runner,
+    mediainfo_cache,
     tracker_pacer,
     tracker_profile,
     transfer_rate,
@@ -37,6 +39,7 @@ from .models import RenderContext
 from .name_proposal import best_audio_label, extract_team_tag, propose_season_pack_name, strip_ext
 from .profile_store import read_profile
 from .qbittorrent_client import QBittorrentClient, QBittorrentError
+from .quality import parse_release_name
 from .radarr_client import RadarrClient
 from .registry import get_validator
 from .rules import captures as rules_captures
@@ -372,7 +375,11 @@ def _preview_season_pack(
     if proposal.name is None:
         return GroupProposal(release_name=None, files=[], warnings=warnings, blocked=True)
 
-    return GroupProposal(release_name=proposal.name, files=files, warnings=warnings, blocked=False)
+    refusals, conformity_warnings = _conformity_report([f.source_path for f in files], profile)
+    warnings = warnings + conformity_warnings + [_CONFORMITY_PREFIX + r for r in refusals]
+    return GroupProposal(
+        release_name=proposal.name, files=files, warnings=warnings, blocked=bool(refusals),
+    )
 
 
 def _tmdb_localized_title(tmdb_id: int, media_type: str, profile: str) -> Optional[str]:
@@ -524,10 +531,59 @@ def preview_upload(
                 warnings = warnings + [str(exc)]
                 blocked = True
 
+        refusals, conformity_warnings = _conformity_report(group_paths, profile)
+        warnings = warnings + conformity_warnings + [_CONFORMITY_PREFIX + r for r in refusals]
+        blocked = blocked or bool(refusals)
+
         proposals.append(
             GroupProposal(release_name=pack.name, files=files, warnings=warnings, blocked=blocked)
         )
     return proposals
+
+
+_CONFORMITY_PREFIX = "Non conforme C411 — "
+
+
+def _file_facts(path: str) -> Optional[dict]:
+    """Faits techniques du fichier : depuis le cache, sinon recalcules depuis
+    l'analyse stockee, sinon analyse sur le moment (fichier jamais analyse).
+    None si le fichier est illisible."""
+    facts = mediainfo_cache.facts_for_paths([path]).get(path)
+    if facts:
+        return facts
+    xml = mediainfo_cache.stored_xml(path)
+    try:
+        if not xml:
+            xml = extract.analyze_file(Path(path)).xml
+        facts = extract.facts_from_xml(xml, path)
+    except Exception:  # fichier illisible : l'avertissement d'extraction existant suffit
+        return None
+    mediainfo_cache.set_facts(path, facts)
+    return facts or None
+
+
+def _conformity_report(paths: list[str], profile: str) -> tuple[list[str], list[str]]:
+    """(refus, avertissements) des regles techniques du profil, chaque ligne
+    prefixee du nom du fichier. Aucun refus si le profil n'a pas de regles."""
+    rules = conformity.rules_for(profile)
+    if rules is None:
+        return [], []
+    refusals: list[str] = []
+    warnings: list[str] = []
+    for path in paths:
+        facts = _file_facts(path)
+        if not facts:
+            continue
+        name = Path(path).name
+        verdict = conformity.check_file(facts, parse_release_name(name), rules)
+        refusals += [f"{name} : {r}" for r in verdict.refusals]
+        warnings += [f"{name} : {w}" for w in verdict.warnings]
+    return refusals, warnings
+
+
+def conformity_refusals(paths: list[str], profile: str) -> list[str]:
+    """Refus de conformite (`"<fichier> : <raison>"`) ; vide = envoi possible."""
+    return _conformity_report(paths, profile)[0]
 
 
 def resolve_staging_config(profile: str = "c411") -> tuple[str, str, Optional[str]]:
@@ -602,6 +658,9 @@ def commit_upload(
     reellement l'etat de seed)."""
     staging_dir, announce_url, backup_announce_url = resolve_staging_config(profile)
     _validate_known_source_paths([f.source_path for f in files])
+    refusals = conformity_refusals([f.source_path for f in files], profile)
+    if refusals:
+        raise ValueError(f"Envoi refusé, fichier non conforme aux règles du tracker : {refusals[0]}")
 
     history_key = upload_history_store.processed_key(
         media_type, radarr_movie_id, sonarr_series_id, season_number

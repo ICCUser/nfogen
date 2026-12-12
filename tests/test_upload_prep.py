@@ -2427,3 +2427,80 @@ def test_validate_staged_path_rejects_a_symlink_escaping_staging_dir(tmp_path, m
     )
     with pytest.raises(ValueError, match="dossier de mise en scène"):
         _real_validate_staged_path(str(link))
+
+
+# --------------------------------------------------------------------------- #
+# Conformite C411 : l'apercu et l'envoi refusent un fichier non conforme
+# --------------------------------------------------------------------------- #
+def _conf_facts(bit_rate: int) -> dict:
+    return {
+        "video_format": "HEVC", "width": 1920, "height": 1080, "video_bit_rate": bit_rate,
+        "encoder": "x265", "reencoded": True, "container": "MKV", "hdr_format": None, "dv_profile": None,
+        "audio": [{"language": "fr", "channels": 6, "codec": "E-AC-3"}], "subtitles": [],
+    }
+
+
+def _conf_store(path: str, bit_rate: int) -> None:
+    from nfogen import mediainfo_cache
+    from nfogen.mediainfo_cache import Fingerprint
+
+    mediainfo_cache.store(
+        path, Fingerprint(_Path(path).name, 1, 1), scan_mode="quick", xml="<x/>", text="T", summary={},
+        facts=_conf_facts(bit_rate),
+    )
+
+
+def test_preview_blocks_non_conforming_group():
+    path = "/media/X.2020.VFF.1080p.BluRay.AC3.x265-TEAM.mkv"
+    _conf_store(path, 900_000)
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([path])[0]
+    assert group.blocked is True
+    assert any(
+        w.startswith("Non conforme C411 — X.2020.VFF.1080p.BluRay.AC3.x265-TEAM.mkv : Débit vidéo 900 kb/s")
+        for w in group.warnings
+    )
+
+
+def test_preview_conforming_not_blocked():
+    path = "/media/X.2020.VFF.1080p.BluRay.AC3.x265-TEAM.mkv"
+    _conf_store(path, 4_000_000)
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([path])[0]
+    assert group.blocked is False
+    assert not any(w.startswith("Non conforme C411") for w in group.warnings)
+
+
+def test_preview_webdl_name_exempts_bitrate():
+    path = "/media/X.2020.VFF.1080p.WEB-DL.AC3.x265-TEAM.mkv"
+    _conf_store(path, 900_000)
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([path])[0]
+    assert not any(w.startswith("Non conforme C411") for w in group.warnings)
+
+
+def test_preview_season_pack_one_bad_episode_blocks_pack():
+    good = "/media/S05/Lucifer.S05E01.1080p.BluRay.x265-Frosties.mkv"
+    bad = "/media/S05/Lucifer.S05E02.1080p.BluRay.x265-Frosties.mkv"
+    _conf_store(good, 4_000_000)
+    _conf_store(bad, 900_000)
+    season_pack = SeasonPackRequest(
+        title="Lucifer", team="Frosties", is_full_series=False,
+        seasons=[SeasonPackSeasonFiles(season_number=5, local_paths=[good, bad])],
+    )
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([], profile="c411", season_pack=season_pack)[0]
+    assert group.blocked is True
+    assert any("Lucifer.S05E02" in w and w.startswith("Non conforme C411") for w in group.warnings)
+
+
+def test_commit_refuses_non_conforming_file(tmp_path, monkeypatch):
+    staging_dir = tmp_path / "staging"
+    staging_dir.mkdir()
+    _configure_staging(monkeypatch, staging_dir)
+    source = _make_source(tmp_path, "X.2020.1080p.BluRay.x265-TEAM.mkv")
+    _conf_store(source, 900_000)
+    files = [ProposedFile(source_path=source, staged_name="X.2020.1080p.BluRay.x265-TEAM.mkv")]
+    with pytest.raises(ValueError, match="Débit vidéo 900 kb/s"):
+        commit_upload("X.2020.1080p.BluRay.x265-TEAM", files)
+    assert list(staging_dir.iterdir()) == []
