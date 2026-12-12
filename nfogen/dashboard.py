@@ -28,6 +28,7 @@ from typing import Any, Callable, Optional
 import httpx
 
 from . import (
+    arr_webhook,
     db,
     gapscan_config_store,
     gapscan_results_store,
@@ -370,6 +371,7 @@ def build() -> dict[str, Any]:
         "storage": storage(),
         "tasks": tasks,
         "recent_errors": errors,
+        "webhooks": arr_webhook.last_received(),
     }
 
 

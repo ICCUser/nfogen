@@ -222,7 +222,7 @@ def test_dashboard_route(monkeypatch):
     _configure(monkeypatch, radarr=False, c411=False)
     body = TestClient(app).get("/dashboard").json()
     assert set(body) == {"version", "started_at", "generated_at", "services", "stats",
-                         "storage", "tasks", "recent_errors"}
+                         "storage", "tasks", "recent_errors", "webhooks"}
     assert body["version"] == "2.3.0"
 
 
@@ -250,3 +250,13 @@ def test_tmdb_read_token_checked_with_bearer_header(monkeypatch):
     assert _by_id(dashboard.services())["tmdb"]["state"] == "ok"
     assert calls[0].headers["Authorization"] == f"Bearer {token}"
     assert "api_key" not in calls[0].url.params
+
+
+def test_build_includes_last_webhook_per_source(monkeypatch):
+    from nfogen import arr_webhook
+
+    monkeypatch.setattr(dashboard, "services", lambda: [])
+    arr_webhook.receive("radarr", {"eventType": "Test"}, now=1_700_000_000.0)
+    out = dashboard.build()
+    assert out["webhooks"]["radarr"] == {"at": 1_700_000_000.0, "event": "Test"}
+    assert out["webhooks"]["sonarr"] is None

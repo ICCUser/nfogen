@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getDashboard } from "../api/client";
-import type { DashboardResponse, DashboardService, ServiceState } from "../api/types";
+import type { DashboardResponse, DashboardService, DashboardWebhook, ServiceState } from "../api/types";
 import PageToolbar from "../components/PageToolbar";
 import { KIND_LABELS, STATE_BADGE_CLASS, STATE_LABELS } from "../lib/taskLabels";
 import { formatBytes } from "../lib/transfer";
@@ -183,6 +183,53 @@ function StorageCard({ data }: { data: DashboardResponse }) {
   );
 }
 
+const WEBHOOK_EVENT_LABELS: Record<string, string> = {
+  Test: "Test",
+  Download: "Import",
+  ImportComplete: "Import",
+  Rename: "Renommage",
+  MovieAdded: "Ajout",
+  SeriesAdd: "Ajout",
+  MovieFileDelete: "Suppression de fichier",
+  EpisodeFileDelete: "Suppression de fichier",
+  MovieDelete: "Suppression",
+  SeriesDelete: "Suppression",
+};
+
+function WebhooksCard({ webhooks, nowSec }: {
+  webhooks: NonNullable<DashboardResponse["webhooks"]>;
+  nowSec: number;
+}) {
+  const rows: [string, DashboardWebhook | null][] = [
+    ["Radarr", webhooks.radarr],
+    ["Sonarr", webhooks.sonarr],
+  ];
+  return (
+    <section aria-label="Webhooks">
+      <Card>
+        <p className="text-xs text-ink-dim">Webhooks (dernier message reçu)</p>
+        <ul className="mt-2 space-y-1 text-sm">
+          {rows.map(([name, last]) => (
+            <li key={name} className="flex items-center justify-between gap-2">
+              <span className="text-ink">{name}</span>
+              <span className="text-xs text-ink-dim">
+                {last === null
+                  ? "Jamais reçu"
+                  : `${WEBHOOK_EVENT_LABELS[last.event] ?? last.event} · ${formatRecent(last.at, nowSec)}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </section>
+  );
+}
+
+/** "il y a N s/min" sous une heure, sinon "aujourd'hui 03:00", "hier ...". */
+function formatRecent(epoch: number, nowSec: number): string {
+  return nowSec - epoch < 3600 ? formatAge(nowSec - epoch) : formatWhen(epoch, nowSec);
+}
+
 /** Tableau de bord d'administration (GET /dashboard) : services, chiffres
  * des 7 derniers jours, stockage, dernieres erreurs. Actualise toutes les
  * 30 s tant que l'onglet est visible ; les verifications reseau sont
@@ -307,6 +354,7 @@ export default function DashboardPage() {
             <div className="mt-2.5 grid gap-2.5 md:grid-cols-3">
               <SentChart days={data.stats.sent_per_day} />
               <StorageCard data={data} />
+              {data.webhooks && <WebhooksCard webhooks={data.webhooks} nowSec={nowSec} />}
             </div>
           </section>
 

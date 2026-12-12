@@ -107,6 +107,28 @@ describe("DashboardPage", () => {
     expect(screen.getAllByText("Non configuré").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("affiche le dernier message webhook par source", async () => {
+    vi.mocked(getDashboard).mockResolvedValue({
+      ...RESPONSE,
+      webhooks: { radarr: { at: NOW - 120, event: "Download" }, sonarr: null },
+    });
+    renderPage();
+
+    const card = await screen.findByRole("region", { name: "Webhooks" });
+    expect(within(card).getByText("Radarr")).toBeInTheDocument();
+    expect(within(card).getByText(/Import · il y a 2 min/)).toBeInTheDocument();
+    expect(within(card).getByText("Sonarr")).toBeInTheDocument();
+    expect(within(card).getByText("Jamais reçu")).toBeInTheDocument();
+  });
+
+  it("masque les webhooks si le serveur ne les renvoie pas", async () => {
+    vi.mocked(getDashboard).mockResolvedValue(RESPONSE);
+    renderPage();
+
+    await screen.findByRole("region", { name: "Services" });
+    expect(screen.queryByRole("region", { name: "Webhooks" })).not.toBeInTheDocument();
+  });
+
   it("affiche une erreur de chargement", async () => {
     vi.mocked(getDashboard).mockRejectedValue(new Error("Token refusé"));
     renderPage();

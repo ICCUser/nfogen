@@ -612,4 +612,11 @@ export interface DashboardResponse {
   storage: DashboardStorage;
   tasks: { running: number; queued: number };
   recent_errors: DashboardError[];
+  /** Dernier message webhook recu par source (absent : serveur plus ancien). */
+  webhooks?: Record<"radarr" | "sonarr", DashboardWebhook | null>;
+}
+
+export interface DashboardWebhook {
+  at: number;
+  event: string;
 }
