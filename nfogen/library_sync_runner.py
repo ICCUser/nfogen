@@ -25,6 +25,7 @@ from . import (
     gapscan_library,
     gapscan_runner,
     library_inventory_store,
+    mediainfo_scan_runner,
     task_manager,
 )
 from .gapscan_library import LibraryItem
@@ -115,6 +116,13 @@ def sync_now(radarr: Optional[Any] = None, sonarr: Optional[Any] = None) -> Opti
     else:
         _state.last_attempt_error = None
         logger.info("library_sync_runner: synchro reussie (%d items)", len(items))
+        # Analyse MediaInfo de fond : fichiers nouveaux ou disparus. Jamais
+        # bloquant pour la synchro, qui a deja reussi.
+        try:
+            mediainfo_scan_runner.on_library_synced(items)
+        except Exception as exc:
+            logger.warning("library_sync_runner: file d'analyse MediaInfo non mise a jour (%s)",
+                           type(exc).__name__)
         return items
     finally:
         _lock.release()

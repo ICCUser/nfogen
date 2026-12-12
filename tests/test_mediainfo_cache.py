@@ -127,3 +127,24 @@ def test_db_unavailable_is_noop(monkeypatch):
     mediainfo_cache.set_paused(True)
     mediainfo_cache.mark_error("/x", None, "e")
     mediainfo_cache.mark_checked("/x", stale=True)
+
+
+def test_paths_needing_check_respects_checked_before():
+    _store("/a.mkv", fp=Fingerprint("a.mkv", 1, 1))
+    assert mediainfo_cache.paths_needing_check(5, checked_before=0.0) == []
+    assert mediainfo_cache.paths_needing_check(5, checked_before=2e9) == ["/a.mkv"]
+
+
+def test_stored_fingerprint():
+    _store("/a.mkv", fp=FP)
+    assert mediainfo_cache.stored_fingerprint("/a.mkv") == FP
+    assert mediainfo_cache.stored_fingerprint("/nope.mkv") is None
+
+
+def test_adopt_copies_analysis_to_another_path():
+    _store("/staging/Film.mkv", fp=FP, text="SRC")
+    assert mediainfo_cache.adopt("/staging/Film.mkv", "/lib/Film.mkv") is True
+    entry = mediainfo_cache.lookup("/lib/Film.mkv", FP)
+    assert entry.path == "/lib/Film.mkv"
+    assert entry.text == "SRC"
+    assert mediainfo_cache.adopt("/absent.mkv", "/lib/x.mkv") is False

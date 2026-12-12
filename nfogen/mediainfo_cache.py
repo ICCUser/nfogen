@@ -261,21 +261,57 @@ def prune(keep_paths: set[str]) -> int:
         return 0
 
 
-def paths_needing_check(limit: int) -> list[str]:
-    """Chemins analyses du plus anciennement verifie au plus recent."""
+def paths_needing_check(limit: int, *, checked_before: Optional[float] = None) -> list[str]:
+    """Chemins analyses du plus anciennement verifie au plus recent ;
+    `checked_before` : seulement ceux verifies avant cet instant."""
     conn = _conn()
     if conn is None:
         return []
+    cutoff = float("inf") if checked_before is None else checked_before
     try:
         rows = conn.execute(
             "SELECT path FROM mediainfo_cache WHERE error IS NULL AND stale = 0 "
-            "ORDER BY COALESCE(checked_at, 0) ASC LIMIT ?",
-            (limit,),
+            "AND COALESCE(checked_at, 0) < ? ORDER BY COALESCE(checked_at, 0) ASC LIMIT ?",
+            (cutoff, limit),
         ).fetchall()
     except sqlite3.Error as exc:
         _warn(exc)
         return []
     return [r[0] for r in rows]
+
+
+def stored_fingerprint(path: str) -> Optional[Fingerprint]:
+    conn = _conn()
+    if conn is None:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT file_name, size_bytes, mtime_ns FROM mediainfo_cache WHERE path = ?", (path,)
+        ).fetchone()
+    except sqlite3.Error as exc:
+        _warn(exc)
+        return None
+    return Fingerprint(row[0], row[1], row[2]) if row is not None else None
+
+
+def adopt(source_path: str, path: str) -> bool:
+    """Copie l'analyse de `source_path` sous `path` (meme fichier vu sous un
+    autre chemin). Faux si `source_path` n'a pas d'analyse valide."""
+    cols = (
+        "file_name, size_bytes, mtime_ns, scan_mode, xml, text, video_width, video_height, "
+        "video_format, video_bit_rate, frame_rate, hdr_format, audio_formats, audio_languages, "
+        "subtitle_languages, duration_ms, analyzed_at, checked_at, error, stale"
+    )
+    with _write() as conn:
+        if conn is None:
+            return False
+        cur = conn.execute(
+            f"INSERT OR REPLACE INTO mediainfo_cache(path, {cols}) SELECT ?, {cols} "
+            "FROM mediainfo_cache WHERE path = ? AND error IS NULL AND xml IS NOT NULL",
+            (path, source_path),
+        )
+        return cur.rowcount > 0
+    return False
 
 
 def is_paused() -> bool:
