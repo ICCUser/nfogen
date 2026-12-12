@@ -11,6 +11,12 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ### Ajouté
 
+- Webhook Radarr/Sonarr (`POST /webhooks/radarr`, `/webhooks/sonarr`) : un
+  import, un renommage, un ajout ou une suppression déclenche une synchro
+  Bibliothèque regroupée (une par rafale) et place les fichiers importés en
+  tête de l'analyse MediaInfo. Authentification par mot de passe dédié
+  (`NFOGEN_WEBHOOK_SECRET`, généré par `scripts/install.sh`). Le tableau de
+  bord affiche le dernier message reçu par source.
 - Cache des analyses MediaInfo (table `mediainfo_cache` de `nfogen.db`) :
   l'aperçu, la mise en scène et l'envoi ne relancent plus MediaInfo sur un
   fichier déjà analysé (même nom, taille et date). Un fichier mis en scène

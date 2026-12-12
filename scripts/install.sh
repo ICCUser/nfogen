@@ -195,6 +195,17 @@ if [[ -f "${ENV_FILE}" ]] && ! grep -q "^NFOGEN_DATA_DIR=" "${ENV_FILE}"; then
     echo "# Dossier de donnees nfogen (base SQLite nfogen.db, dossier staging/)." >> "${ENV_FILE}"
     echo "NFOGEN_DATA_DIR=${DATA_DIR}" >> "${ENV_FILE}"
 fi
+# Secret du webhook Radarr/Sonarr (mot de passe a saisir dans leur reglage
+# Connexions -> Webhook, voir README). Genere une seule fois, jamais
+# affiche ici ni regenere s'il existe deja.
+if [[ -f "${ENV_FILE}" ]] && ! grep -q "^NFOGEN_WEBHOOK_SECRET=" "${ENV_FILE}"; then
+    echo "    Generation du secret du webhook Radarr/Sonarr (voir README pour le lire)"
+    {
+        echo ""
+        echo "# Mot de passe du webhook Radarr/Sonarr (/webhooks/radarr, /webhooks/sonarr)."
+        echo "NFOGEN_WEBHOOK_SECRET=$(openssl rand -hex 24)"
+    } >> "${ENV_FILE}"
+fi
 
 echo "==> Dossier de mise en scene (${DATA_DIR}/staging) pour la generation de .torrent"
 STAGING_DIR="${DATA_DIR}/staging"

@@ -362,6 +362,7 @@ sans changer le secret partagé. Un seul rôle : mêmes droits que le token.
 | Variable | Effet |
 |---|---|
 | `NFOGEN_API_TOKEN` | Protège `/profiles/store*` et `/accounts*`. N'affecte pas `/generate*` (voir `NFOGEN_REQUIRE_AUTH_FOR_GENERATE`). Absente : tout ouvert. |
+| `NFOGEN_WEBHOOK_SECRET` | Mot de passe du webhook Radarr/Sonarr (`/webhooks/radarr`, `/webhooks/sonarr`), généré par `scripts/install.sh`. N'ouvre que ces deux adresses. Absent : webhook désactivé (`503`). |
 | `NFOGEN_ACCOUNTS_FILE` | Comptes admin nommés, alternative au token — voir ci-dessus. |
 | `NFOGEN_REQUIRE_AUTH_FOR_GENERATE` | `1` pour protéger aussi `/generate`, `/generate/json`, `/propose-name`. Désactivé par défaut. |
 | `NFOGEN_CORS_ORIGINS` | Origines cross-origin autorisées, séparées par des virgules. Aucun CORS par défaut. |
@@ -553,6 +554,24 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
   déjà analysé. L'analyse se met en pause d'elle-même pendant un upload
   et peut être suspendue depuis la page « Tâches » ; « Analyser » sur une
   sélection la fait passer en premier.
+- **Webhook Radarr/Sonarr** — à chaque import, renommage, ajout ou
+  suppression, Radarr/Sonarr préviennent nfogen : la Bibliothèque se met
+  à jour (une seule synchro par rafale, une saison complète comprise) et
+  les fichiers importés passent en tête de l'analyse MediaInfo. Aucune
+  requête vers le tracker. Réglage, dans Radarr puis dans Sonarr :
+  1. Réglages → Connexions → « + » → Webhook.
+  2. Déclencheurs : « À l'importation », « À la mise à niveau »,
+     « Au renommage », « À l'ajout du film » / « de la série », « À la
+     suppression du film » / « de la série », « À la suppression du
+     fichier ».
+  3. URL : `http://<serveur>:8000/webhooks/radarr` (ou
+     `/webhooks/sonarr`), méthode `POST`.
+  4. Nom d'utilisateur : `nfogen` (libre, seul le mot de passe compte).
+     Mot de passe : la valeur de `NFOGEN_WEBHOOK_SECRET`, à lire sur le
+     serveur avec `sudo grep NFOGEN_WEBHOOK_SECRET /etc/nfogen/nfogen.env`.
+  5. « Tester » : le tableau de bord affiche alors « Test » dans la carte
+     « Webhooks ». La synchro toutes les 15 minutes reste active, en
+     filet de sécurité.
 - **Scan** (bulk ou restreint à une sélection) — compare chaque titre
   possédé au catalogue C411 (API Torznab) : absent, qualité
   supérieure disponible, langue manquante, ou déjà couvert. Mode
