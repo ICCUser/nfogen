@@ -57,7 +57,9 @@ def last_attempt() -> SyncState:
     return _state
 
 
-def sync_now(radarr: Optional[Any] = None, sonarr: Optional[Any] = None) -> Optional[list[LibraryItem]]:
+def sync_now(
+    radarr: Optional[Any] = None, sonarr: Optional[Any] = None, *, wait: bool = False,
+) -> Optional[list[LibraryItem]]:
     """Une synchro immediate. Renvoie la liste calculee en cas de succes
     (deja persistee via library_inventory_store.save()), `None` si aucune
     synchro n'a pu avoir lieu maintenant (verrou deja pris par une autre
@@ -74,8 +76,12 @@ def sync_now(radarr: Optional[Any] = None, sonarr: Optional[Any] = None) -> Opti
     serait une liaison distincte, invisible a ce patch). Si aucun des deux
     n'est fourni (cas normal : boucle de fond de start(), qui n'a pas de
     contexte HTTP a partir duquel construire des clients) : construits
-    depuis la configuration, et alors fermes ici en fin de synchro."""
-    if not _lock.acquire(blocking=False):
+    depuis la configuration, et alors fermes ici en fin de synchro.
+
+    `wait=True` : attend la fin d'une synchro deja en cours puis
+    synchronise (webhook Radarr/Sonarr : le fichier importe ne doit pas
+    attendre la synchro periodique suivante)."""
+    if not _lock.acquire(blocking=wait):
         _state.last_attempt_error = "Synchronisation déjà en cours."
         logger.info("library_sync_runner: synchro deja en cours, declenchement ignore")
         return None

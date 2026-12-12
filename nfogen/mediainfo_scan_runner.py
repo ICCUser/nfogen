@@ -125,6 +125,21 @@ def request(keys: list[str]) -> int:
 _forced: set[str] = set()
 
 
+def prioritize(paths: list[str]) -> int:
+    """Place en tete de file, sans forcer, ceux des `paths` qui attendent
+    dans la file de fond (sans analyse ou perimes). Les autres (deja
+    analyses, hors bibliotheque) sont ignores. Renvoie leur nombre."""
+    with _lock:
+        moved = [p for p in dict.fromkeys(paths) if p in _backlog]
+        for path in moved:
+            _backlog.remove(path)
+        _priority.extendleft(reversed(moved))
+        _refresh_total_locked()
+    if moved:
+        _wake.set()
+    return len(moved)
+
+
 def _refresh_total_locked() -> None:
     global _batch_total
     _batch_total = _done_in_batch + len(_priority) + len(_backlog) + (1 if _current else 0)

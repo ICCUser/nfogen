@@ -186,3 +186,21 @@ def test_library_sync_already_running_creates_no_task(monkeypatch):
 def test_library_sync_without_instance_creates_no_task():
     assert library_sync_runner.sync_now() is None
     assert _sync_tasks() == []
+
+
+def test_sync_now_wait_runs_after_current_sync(monkeypatch):
+    monkeypatch.setenv("NFOGEN_RADARR_URL", "http://radarr.local")
+    monkeypatch.setenv("NFOGEN_RADARR_API_KEY", "y")
+    monkeypatch.setattr(library_sync_runner, "RadarrClient", _GatedRadarr)
+    _GatedRadarr.gate = threading.Event()
+
+    first: list = []
+    t = threading.Thread(target=lambda: first.append(library_sync_runner.sync_now()))
+    t.start()
+    time.sleep(0.1)  # premiere synchro bloquee dans list_movie_files()
+    threading.Timer(0.2, _GatedRadarr.gate.set).start()
+
+    second = library_sync_runner.sync_now(wait=True)  # attend la fin de la premiere
+    t.join(timeout=5)
+    assert first[0] is not None
+    assert second is not None  # la synchro demandee a bien eu lieu ensuite

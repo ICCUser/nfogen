@@ -297,3 +297,20 @@ def test_files_from_library_uses_mapped_paths_of_unscanned_items():
     item = _item("a", [], resolved=False)
     item.file_paths = ["/mnt/films/a.mkv"]
     assert [f.path for f in runner.files_from_library([item])] == ["/mnt/films/a.mkv"]
+
+
+def test_prioritize_moves_backlog_paths_to_front_unforced(tmp_path):
+    a, b, c = (_file(tmp_path, n) for n in ("a.mkv", "b.mkv", "c.mkv"))
+    runner.on_library_synced([_item("a", [a], 3.0), _item("b", [b], 2.0), _item("c", [c], 1.0)])
+    assert runner.prioritize([c, "/absent.mkv"]) == 1
+    assert runner._pop() == (c, False)  # en tete, sans forcer
+    assert runner._pop() == (a, False)
+
+
+def test_prioritize_ignores_already_analyzed(tmp_path):
+    c = _file(tmp_path, "c.mkv")
+    fp = mediainfo_cache.fingerprint_of(Path(c))
+    mediainfo_cache.store(c, fp, scan_mode="quick", xml="<x/>", text="T", summary={})
+    runner.on_library_synced([_item("c", [c])])
+    assert runner.prioritize([c]) == 0
+    assert runner._pop() is None
