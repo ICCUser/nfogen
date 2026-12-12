@@ -200,3 +200,24 @@ def test_profile_without_conformity_returns_none(monkeypatch):
 
     monkeypatch.setattr(profile_store, "read_profile", lambda name: {"name": name, "rules": {"video": {}}})
     assert conformity.rules_for("autre") is None
+
+
+def test_unlabelled_subtitles_unverified():
+    """Audio etranger et sous-titres sans langue indiquee : ils peuvent etre
+    francais, la regle est non verifiable, jamais un refus."""
+    v = check_file(_facts(audio=[{"language": "ja", "channels": 2, "codec": "AAC"}],
+                          subs=[{"language": None, "forced": False}]), _q("WEB-DL"), RULES)
+    assert v.status == "conforme"
+    assert any("langue" in u.lower() for u in v.unverified)
+
+
+def test_unlabelled_forced_subtitles_still_refused():
+    v = check_file(_facts(audio=[{"language": "ja", "channels": 2, "codec": "AAC"}],
+                          subs=[{"language": None, "forced": True}]), _q("WEB-DL"), RULES)
+    assert v.status == "non_conforme"
+
+
+def test_regional_french_subtitle_tag_counts():
+    v = check_file(_facts(audio=[{"language": "ja", "channels": 2, "codec": "AAC"}],
+                          subs=[{"language": "fr-FR", "forced": False}]), _q("WEB-DL"), RULES)
+    assert v.status == "conforme"
