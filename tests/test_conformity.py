@@ -57,7 +57,8 @@ def test_2160p_and_av1_thresholds():
     av1 = _facts(fmt="AV1", w=3840, h=2160, br=2_000_000, encoder="SVT-AV1")
     v = check_file(av1, _q("BLURAY"), RULES)
     assert "Débit vidéo 2 000 kb/s < 2 200 kb/s minimum (AV1 2160p)" in v.refusals
-    assert check_file(_facts(fmt="AVC", br=2_600_000, encoder="x264"), _q("BLURAY"), RULES).status == "conforme"
+    x264 = _facts(fmt="AVC", br=2_600_000, encoder="x264")
+    assert check_file(x264, _q("BLURAY"), RULES).status == "conforme"
 
 
 def test_cropped_resolutions():
