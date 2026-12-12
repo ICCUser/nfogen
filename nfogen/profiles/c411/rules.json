@@ -260,6 +260,22 @@
         "integrale_tag": "INTEGRALE",
         "integrale_single_season_format": "S{season:02d}.{integrale_tag}"
       }
+    },
+    "conformity": {
+      "doc": "Regles techniques C411 (pages d'aide Films & Videos, 2026-12) verifiees sur les faits MediaInfo de chaque fichier (voir nfogen/conformity.py).",
+      "video_codecs": { "accepted": ["h264", "h265", "av1"], "exceptional": ["mpeg2", "xvid"], "pure_only": ["vc1"] },
+      "forbidden_encoders": ["NVENC", "QSV", "AMF"],
+      "min_video_bitrate_kbps": {
+        "1080": { "h264": 2500, "h265": 1200, "av1": 800 },
+        "2160": { "h265": 2800, "av1": 2200 },
+        "sd": { "xvid": 1500 }
+      },
+      "bitrate_exempt_sources": ["WEB-DL", "WEBDL", "WEB"],
+      "containers": ["MKV", "MP4", "M4V", "AVI", "TS", "M2TS"],
+      "french_language_tags": ["FR", "FRQ"],
+      "min_audio_channels": 2,
+      "mp3_resolutions": ["sd"],
+      "dv_reencode_profiles": [8]
     }
   }
 }

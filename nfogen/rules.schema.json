@@ -12,6 +12,39 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "conformity": {
+      "type": "object",
+      "description": "Regles techniques verifiees sur les faits MediaInfo de chaque fichier (voir nfogen/conformity.py). Familles de codec : h264, h265, av1, mpeg2, xvid, vc1. Classes de resolution : 2160, 1080, 720, sd.",
+      "properties": {
+        "doc": { "type": "string" },
+        "video_codecs": {
+          "type": "object",
+          "properties": {
+            "accepted": { "$ref": "#/$defs/string_list" },
+            "exceptional": { "$ref": "#/$defs/string_list" },
+            "pure_only": { "$ref": "#/$defs/string_list" }
+          },
+          "additionalProperties": false
+        },
+        "forbidden_encoders": { "$ref": "#/$defs/string_list" },
+        "min_video_bitrate_kbps": {
+          "type": "object",
+          "propertyNames": { "enum": ["2160", "1080", "720", "sd"] },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "bitrate_exempt_sources": { "$ref": "#/$defs/string_list" },
+        "containers": { "$ref": "#/$defs/string_list" },
+        "french_language_tags": { "$ref": "#/$defs/string_list" },
+        "min_audio_channels": { "type": "integer", "minimum": 1 },
+        "mp3_resolutions": { "$ref": "#/$defs/string_list" },
+        "dv_reencode_profiles": { "type": "array", "items": { "type": "integer" } }
+      },
+      "additionalProperties": false
+    },
+    "string_list": { "type": "array", "items": { "type": "string" } },
     "tracker": {
       "type": "object",
       "description": "Reglages propres a CE tracker, pas a une categorie de media (voir AUTOMATION.md, sous-projet 4b) : categories Torznab pour le filtre genre, bareme de taille de piece torrent, codes de langue MediaInfo reconnus, delai minimal entre requetes, nom d'affichage.",
@@ -109,7 +142,8 @@
           "type": "array",
           "items": { "$ref": "#/$defs/source_marker_check" }
         },
-        "name_proposal": { "$ref": "#/$defs/name_proposal" }
+        "name_proposal": { "$ref": "#/$defs/name_proposal" },
+        "conformity": { "$ref": "#/$defs/conformity" }
       },
       "additionalProperties": false
     },
