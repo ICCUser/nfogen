@@ -260,3 +260,41 @@ def test_build_includes_last_webhook_per_source(monkeypatch):
     out = dashboard.build()
     assert out["webhooks"]["radarr"] == {"at": 1_700_000_000.0, "event": "Test"}
     assert out["webhooks"]["sonarr"] is None
+
+
+def _gap(title, status, name, matches=(), media_type="movie"):
+    from nfogen.gapscan import GapResult
+    from nfogen.quality import parse_release_name
+    from nfogen.torznab_client import TorznabRelease
+
+    return GapResult(
+        media_type=media_type, title=title, year=2020, season_number=None, imdb_id=None, tmdb_id=None,
+        tvdb_id=None, status=status, local_quality=parse_release_name(name),
+        c411_matches=[TorznabRelease(title=m, guid=m, link="l") for m in matches],
+    )
+
+
+def test_gapscan_missing_counts_upload_verdicts(monkeypatch):
+    from nfogen import gapscan_results_store
+    from nfogen.gapscan import GapStatus
+
+    _configure(monkeypatch, radarr=False)
+    x264 = "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T"
+    remux = "F.2020.MULTI.VF2.2160p.UHD.BluRay.Remux.DV.HDR10.TrueHD.7.1.HEVC-X"
+    gapscan_results_store.save([
+        _gap("free", GapStatus.COVERED, x264, [remux]),
+        _gap("free2", GapStatus.COVERED, x264.replace("F.", "G."), [remux]),
+        _gap("same", GapStatus.COVERED, x264, [x264.replace("-T", "-Y")]),
+        _gap("720", GapStatus.ABSENT, "F.2020.MULTI.720p.WEB.AAC.2.0.x264-T"),
+        _gap("err", GapStatus.ERROR, x264),
+    ])
+    assert dashboard.stats()["gapscan_missing"] == 2
+
+
+def test_gapscan_missing_music_keeps_raw_rule(monkeypatch):
+    from nfogen import gapscan_results_store
+    from nfogen.gapscan import GapStatus
+
+    _configure(monkeypatch, radarr=False)
+    gapscan_results_store.save([_gap("album", GapStatus.ABSENT, "Artist.Album.2020", media_type="music")])
+    assert dashboard.stats()["gapscan_missing"] == 1

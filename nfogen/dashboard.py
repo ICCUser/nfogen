@@ -33,6 +33,8 @@ from . import (
     gapscan_config_store,
     gapscan_results_store,
     library_inventory_store,
+    mediainfo_cache,
+    slots,
     task_manager,
     tmdb_client,
     tracker_pacer,
@@ -46,6 +48,8 @@ CHECK_TIMEOUT_SECONDS = 5.0
 CACHE_SECONDS = 60.0
 DAY_SECONDS = 86400
 _MISSING_STATUSES = frozenset({"absent", "quality_gap", "language_gap"})
+# Verdicts de slot qui laissent une place a prendre (voir slots.py).
+_UPLOAD_VERDICTS = frozenset({"slot_free", "beats_occupant", "coexist"})
 _TMDB_CONFIGURATION_URL = "https://api.themoviedb.org/3/configuration"
 
 OK = "ok"
@@ -297,7 +301,17 @@ def _gapscan_missing() -> tuple[Optional[int], Optional[float]]:
     if loaded is None:
         return None, None
     results, saved_at = loaded
-    missing = sum(1 for r in results if getattr(r.status, "value", r.status) in _MISSING_STATUSES)
+    rules = slots.rules_for("c411")
+    video = [r for r in results if rules is not None and r.media_type in ("movie", "series")]
+    other = [r for r in results if r not in video]
+    missing = sum(1 for r in other if getattr(r.status, "value", r.status) in _MISSING_STATUSES)
+    facts = mediainfo_cache.facts_for_paths(p for r in video for p in r.local_paths)
+    for r in video:
+        if getattr(r.status, "value", r.status) == "error":
+            continue
+        item_facts = next((facts[p] for p in r.local_paths if facts.get(p)), None)
+        verdict = slots.verdict_for(r.local_quality, item_facts, r.c411_matches, rules)
+        missing += verdict.status in _UPLOAD_VERDICTS
     return missing, saved_at
 
 
