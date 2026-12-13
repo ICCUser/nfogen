@@ -69,8 +69,11 @@ export default function Sidebar() {
       aria-label="Navigation principale"
       className="fixed inset-x-0 bottom-0 z-40 flex justify-around border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:static md:pb-0 md:inset-auto md:h-auto md:w-auto md:shrink-0 md:flex-col md:justify-start md:border-r md:border-t-0"
     >
-      <div className="hidden px-4 py-4 font-display text-lg font-bold text-ink md:block">
-        nfogen<span className="font-mono text-sm text-accent">.nfo</span>
+      <div className="hidden items-center gap-2.5 px-4 py-4 font-display text-lg font-bold text-ink md:flex">
+        <img src="/favicon.svg" alt="" width={26} height={26} />
+        <span>
+          NFOGen<span className="font-mono text-sm text-accent">.nfo</span>
+        </span>
       </div>
       {LINKS.map(({ to, label, short, icon: Icon, end }) => (
         <NavLink

@@ -37,6 +37,18 @@ describe("Sidebar", () => {
     expect(screen.getByRole("link", { name: /Réglages/i })).toBeInTheDocument();
   });
 
+  it("affiche la marque NFOGen.nfo avec le logo décoratif", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/library"]}>
+        <Sidebar />
+      </MemoryRouter>,
+    );
+    const logo = container.querySelector('img[src="/favicon.svg"]');
+    expect(logo).not.toBeNull();
+    expect(logo).toHaveAttribute("alt", "");
+    expect(logo?.parentElement?.textContent).toBe("NFOGen.nfo");
+  });
+
   it("marque le lien de la page active avec aria-current", () => {
     render(
       <MemoryRouter initialEntries={["/library"]}>
