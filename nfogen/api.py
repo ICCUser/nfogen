@@ -3,8 +3,8 @@
 Lancer : nfogen serve (ou directement : uvicorn nfogen.api:app --host 0.0.0.0 --port 8000)
 
 Variables d'environnement (toutes optionnelles ; details dans README.md) :
-    NFOGEN_API_TOKEN                      token admin partage
-    NFOGEN_ACCOUNTS_FILE                  comptes admin nommes (alternative au token)
+    NFOGEN_API_TOKEN                      token partage, Bearer seulement (appels automatiques)
+    NFOGEN_ACCOUNTS_FILE                  comptes nommes (connexion web : mot de passe + TOTP)
     NFOGEN_REQUIRE_AUTH_FOR_GENERATE       "1" pour proteger aussi /generate*
     NFOGEN_CORS_ORIGINS                   origines cross-origin autorisees
     NFOGEN_MAX_UPLOAD_MB                  plafond de taille d'upload
@@ -20,8 +20,10 @@ Routes :
     GET  /health
     GET  /profiles
     POST /generate, /generate/json, /propose-name         (proteges par require_token_for_generate)
-    GET  /auth/status ; POST /login, /logout
-    GET/POST/DELETE /accounts, /accounts/{username}
+    GET  /auth/status ; POST /logout
+    POST /login (mot de passe) -> /login/totp, ou /login/totp/setup + /login/totp/confirm (enrolement)
+    GET/POST /accounts ; DELETE /accounts/{username} ; POST /accounts/{username}/reset-totp
+    POST /account/recovery-codes                          (/accounts* et /account/* : session web seule)
     GET/PUT/DELETE /profiles/store/{name} ; /export ; /import
 """
 from __future__ import annotations
@@ -121,9 +123,9 @@ _LIBRARY_SYNC_INTERVAL_SECONDS = float(os.environ.get("NFOGEN_LIBRARY_SYNC_INTER
 
 
 class _Session(NamedTuple):
-    """`identity` : compte nomme, ou None pour une connexion par token partage."""
+    """`identity` : compte nomme (toute session web passe par mot de passe + TOTP)."""
 
-    identity: Optional[str]
+    identity: str
     created_at: float
     last_seen: float
 
@@ -141,19 +143,59 @@ def _session_expired(session: _Session, now: float) -> bool:
     )
 
 
-def _touch_session(session_cookie: Optional[str]) -> bool:
-    """Vrai si la session existe et n'a pas expire ; rafraichit son activite."""
+def _session_identity(session_cookie: Optional[str]) -> Optional[str]:
+    """Compte de la session si elle existe et n'a pas expire (rafraichit son
+    activite), sinon None."""
     if session_cookie is None:
-        return False
+        return None
     session = _SESSIONS.get(session_cookie)
     if session is None:
-        return False
+        return None
     now = time.monotonic()
     if _session_expired(session, now):
         del _SESSIONS[session_cookie]
-        return False
+        return None
     _SESSIONS[session_cookie] = session._replace(last_seen=now)
-    return True
+    return session.identity
+
+
+def _touch_session(session_cookie: Optional[str]) -> bool:
+    """Vrai si la session existe et n'a pas expire ; rafraichit son activite."""
+    return _session_identity(session_cookie) is not None
+
+
+def _revoke_sessions(username: str) -> None:
+    for session_id, session in list(_SESSIONS.items()):
+        if session.identity == username:
+            del _SESSIONS[session_id]
+
+
+class _Challenge(NamedTuple):
+    """Etape intermediaire de connexion : mot de passe verifie, second facteur
+    attendu. `step` : "totp" (compte enrole) ou "totp_setup" (enrolement) ;
+    `pending_secret` : secret TOTP propose a l'enrolement, pas encore ecrit."""
+
+    username: str
+    step: str
+    created_at: float
+    pending_secret: Optional[str]
+
+
+_CHALLENGES: dict[str, _Challenge] = {}
+_CHALLENGE_TTL_SECONDS = 300
+# Serialise les etapes TOTP : verification + ouverture de session + retrait du
+# challenge doivent etre atomiques (usage unique, pas de double enrolement).
+_CHALLENGES_LOCK = threading.Lock()
+
+
+def _challenge_expired(challenge: _Challenge, now: float) -> bool:
+    return now - challenge.created_at > _CHALLENGE_TTL_SECONDS
+
+
+def _drop_challenges(username: str) -> None:
+    for challenge_id, challenge in list(_CHALLENGES.items()):
+        if challenge.username == username:
+            del _CHALLENGES[challenge_id]
 
 
 class _LoginAttempts(NamedTuple):
@@ -174,7 +216,7 @@ _last_sweep = 0.0
 
 
 def _sweep_stale_entries() -> None:
-    """Purge sessions/tentatives/IP expirees, au plus une fois toutes les 5 min."""
+    """Purge sessions/challenges/tentatives/IP expirees, au plus une fois toutes les 5 min."""
     global _last_sweep
     now = time.monotonic()
     if now - _last_sweep < _SWEEP_INTERVAL_SECONDS:
@@ -183,6 +225,9 @@ def _sweep_stale_entries() -> None:
     for session_id, session in list(_SESSIONS.items()):
         if _session_expired(session, now):
             del _SESSIONS[session_id]
+    for challenge_id, challenge in list(_CHALLENGES.items()):
+        if _challenge_expired(challenge, now):
+            del _CHALLENGES[challenge_id]
     for key, attempt in list(_LOGIN_ATTEMPTS.items()):
         if now - attempt.last_attempt > _LOGIN_ATTEMPTS_TTL_SECONDS:
             del _LOGIN_ATTEMPTS[key]
@@ -274,6 +319,18 @@ def require_token(
     raise HTTPException(status_code=401, detail="Authentification invalide ou manquante.")
 
 
+def require_session(
+    session_cookie: Optional[str] = Cookie(default=None, alias=_SESSION_COOKIE_NAME),
+) -> str:
+    """Session web seule (le token Bearer ne suffit pas) ; renvoie le compte.
+    Reserve a la gestion des comptes : une session est passee par le TOTP."""
+    _sweep_stale_entries()
+    identity = _session_identity(session_cookie)
+    if identity is None:
+        raise HTTPException(status_code=401, detail="Session web requise : connectez-vous avec un compte.")
+    return identity
+
+
 def require_token_for_generate(
     authorization: Optional[str] = Header(default=None),
     session_cookie: Optional[str] = Cookie(default=None, alias=_SESSION_COOKIE_NAME),
@@ -285,8 +342,8 @@ def require_token_for_generate(
 
 
 def _client_ip(request: Request) -> str:
-    """IP consideree comme celle du client, pour le rate-limit et le verrou
-    anti-bruteforce du login. Par defaut, l'IP TCP directe -- suffisant tant
+    """IP consideree comme celle du client, pour le rate-limit de /generate*
+    et les journaux. Par defaut, l'IP TCP directe -- suffisant tant
     que nfogen encaisse les connexions directement. Derriere un reverse
     proxy (Caddy ajoute par scripts/install.sh via NFOGEN_DOMAIN/
     NFOGEN_LOCAL_TLS), cette IP directe est TOUJOURS celle du proxy : sans
@@ -328,12 +385,10 @@ def rate_limit_generate(request: Request) -> None:
     timestamps.append(now)
 
 
-def _login_throttle_key(username: Optional[str], client_ip: str) -> str:
-    """Compte nomme : verrou par identifiant (protege un compte cible, quelle
-    que soit l'IP d'origine). Token partage (`username` absent) : un seul
-    "compte" existe pour tout le monde, donc verrou par IP -- sinon un tiers
-    anonyme pourrait bloquer le login par token pour tous les utilisateurs."""
-    return f"user:{username}" if username else f"token:{client_ip}"
+def _login_throttle_key(username: str) -> str:
+    """Verrou par identifiant (protege un compte cible, quelle que soit l'IP
+    d'origine) ; partage par le mot de passe et le second facteur."""
+    return f"user:{username}"
 
 
 def _check_not_locked(key: str) -> None:
@@ -354,44 +409,8 @@ def _record_login_success(key: str) -> None:
     _LOGIN_ATTEMPTS.pop(key, None)
 
 
-class LoginRequest(BaseModel):
-    token: Optional[str] = None
-    username: Optional[str] = None
-    password: Optional[str] = None
-
-
-@app.post("/login")
-def login(req: LoginRequest, request: Request, response: Response) -> dict[str, str]:
-    """Verifie le token ou un compte nomme, pose un cookie de session httpOnly."""
-    _sweep_stale_entries()
-    client_ip = _client_ip(request)
-    identity: Optional[str]
-    if req.username:
-        key = _login_throttle_key(req.username, client_ip)
-        _check_not_locked(key)
-        if not accounts.is_configured():
-            raise HTTPException(
-                status_code=400, detail="Comptes nommes non configures (NFOGEN_ACCOUNTS_FILE absente)."
-            )
-        if not accounts.authenticate(req.username, req.password or ""):
-            _record_login_failure(key)
-            raise HTTPException(status_code=401, detail="Identifiant ou mot de passe invalide.")
-        identity = req.username
-    elif req.token is not None:
-        key = _login_throttle_key(None, client_ip)
-        _check_not_locked(key)
-        if _API_TOKEN is None:
-            raise HTTPException(
-                status_code=400, detail="Authentification non configuree (NFOGEN_API_TOKEN absente)."
-            )
-        if not hmac.compare_digest(req.token.encode("utf-8"), _API_TOKEN.encode("utf-8")):
-            _record_login_failure(key)
-            raise HTTPException(status_code=401, detail="Token API invalide.")
-        identity = None
-    else:
-        raise HTTPException(status_code=400, detail="Fournir 'token', ou 'username' et 'password'.")
-
-    _record_login_success(key)
+def _open_session(response: Response, identity: str) -> None:
+    """Pose le cookie de session httpOnly -- uniquement apres le second facteur."""
     session_id = secrets.token_urlsafe(32)
     now = time.monotonic()
     _SESSIONS[session_id] = _Session(identity=identity, created_at=now, last_seen=now)
@@ -403,7 +422,132 @@ def login(req: LoginRequest, request: Request, response: Response) -> dict[str, 
         samesite=_COOKIE_SAMESITE,
         path="/",
     )
+
+
+_CHALLENGE_EXPIRED_DETAIL = "Étape de connexion expirée, recommencez."
+_BAD_CODE_DETAIL = "Code de vérification invalide."
+
+
+def _get_challenge(challenge_id: str, step: str) -> _Challenge:
+    """Challenge valable pour cette etape, sinon 401 (inconnu, expire, ou
+    emis pour l'autre etape : un challenge `totp` ne sert jamais a enroler)."""
+    challenge = _CHALLENGES.get(challenge_id)
+    if challenge is not None and _challenge_expired(challenge, time.monotonic()):
+        del _CHALLENGES[challenge_id]
+        challenge = None
+    if challenge is None or challenge.step != step:
+        raise HTTPException(status_code=401, detail=_CHALLENGE_EXPIRED_DETAIL)
+    return challenge
+
+
+def _refuse_if_enrolled(challenge_id: str, username: str) -> None:
+    """Enrolement refuse si le compte a deja un TOTP (enrole entre-temps) :
+    sinon le mot de passe seul suffirait a remplacer le second facteur."""
+    if _run_accounts(accounts.has_totp, username):
+        _CHALLENGES.pop(challenge_id, None)
+        raise HTTPException(status_code=409, detail="Ce compte a deja un TOTP : reconnectez-vous.")
+
+
+class LoginRequest(BaseModel):
+    username: Optional[str] = None
+    password: Optional[str] = None
+    # Accepte seulement pour refuser explicitement l'ancienne connexion par token.
+    token: Optional[str] = None
+
+
+@app.post("/login")
+def login(req: LoginRequest) -> dict[str, str]:
+    """Etape 1 : verifie le mot de passe. N'ouvre PAS de session : renvoie un
+    challenge pour l'etape TOTP (ou l'enrolement si le compte n'en a pas)."""
+    _sweep_stale_entries()
+    if req.token is not None:
+        raise HTTPException(
+            status_code=400, detail="La connexion web par token API n'existe plus : utilisez un compte."
+        )
+    if not req.username:
+        raise HTTPException(status_code=400, detail="Fournir 'username' et 'password'.")
+    key = _login_throttle_key(req.username)
+    _check_not_locked(key)
+    if not accounts.is_configured():
+        raise HTTPException(
+            status_code=400, detail="Comptes nommes non configures (NFOGEN_ACCOUNTS_FILE absente)."
+        )
+    if not accounts.authenticate(req.username, req.password or ""):
+        _record_login_failure(key)
+        raise HTTPException(status_code=401, detail="Identifiant ou mot de passe invalide.")
+    # Pas de remise a zero du verrou ici : seule une session ouverte (second
+    # facteur valide) l'efface, sinon le mot de passe permettrait d'enchainer
+    # les essais de code TOTP sans fin.
+    step = "totp" if _run_accounts(accounts.has_totp, req.username) else "totp_setup"
+    challenge_id = secrets.token_urlsafe(32)
+    _CHALLENGES[challenge_id] = _Challenge(
+        username=req.username, step=step, created_at=time.monotonic(), pending_secret=None
+    )
+    return {"step": step, "challenge": challenge_id}
+
+
+class TotpLoginRequest(BaseModel):
+    challenge: str
+    code: str = ""
+
+
+class TotpSetupRequest(BaseModel):
+    challenge: str
+
+
+@app.post("/login/totp")
+def login_totp(req: TotpLoginRequest, response: Response) -> dict[str, str]:
+    """Etape 2 : code TOTP (ou code de secours) -> session."""
+    _sweep_stale_entries()
+    with _CHALLENGES_LOCK:
+        challenge = _get_challenge(req.challenge, "totp")
+        key = _login_throttle_key(challenge.username)
+        _check_not_locked(key)
+        if not accounts.verify_second_factor(challenge.username, req.code):
+            _record_login_failure(key)
+            raise HTTPException(status_code=401, detail=_BAD_CODE_DETAIL)
+        del _CHALLENGES[req.challenge]
+        _record_login_success(key)
+        _open_session(response, challenge.username)
     return {"status": "ok"}
+
+
+@app.post("/login/totp/setup")
+def login_totp_setup(req: TotpSetupRequest) -> dict[str, str]:
+    """Enrolement : propose un secret (garde dans le challenge, rien n'est
+    ecrit avant la confirmation) ; rappeler renvoie le meme secret."""
+    _sweep_stale_entries()
+    with _CHALLENGES_LOCK:
+        challenge = _get_challenge(req.challenge, "totp_setup")
+        _refuse_if_enrolled(req.challenge, challenge.username)
+        secret = challenge.pending_secret
+        if secret is None:
+            secret = accounts.new_totp_secret()
+            _CHALLENGES[req.challenge] = challenge._replace(pending_secret=secret)
+        otpauth_uri, qr_data_uri = _run_accounts(accounts.totp_provisioning, challenge.username, secret)
+    return {"secret": secret, "otpauth_uri": otpauth_uri, "qr_data_uri": qr_data_uri}
+
+
+@app.post("/login/totp/confirm")
+def login_totp_confirm(req: TotpLoginRequest, response: Response) -> dict[str, list[str]]:
+    """Enrolement : premier code valide -> TOTP ecrit, codes de secours
+    (seule fois ou ils existent en clair), session."""
+    _sweep_stale_entries()
+    with _CHALLENGES_LOCK:
+        challenge = _get_challenge(req.challenge, "totp_setup")
+        _refuse_if_enrolled(req.challenge, challenge.username)
+        if challenge.pending_secret is None:
+            raise HTTPException(status_code=400, detail="Appelez d'abord /login/totp/setup.")
+        key = _login_throttle_key(challenge.username)
+        _check_not_locked(key)
+        codes = _run_accounts(accounts.enroll_totp, challenge.username, challenge.pending_secret, req.code)
+        if codes is None:
+            _record_login_failure(key)
+            raise HTTPException(status_code=401, detail=_BAD_CODE_DETAIL)
+        del _CHALLENGES[req.challenge]
+        _record_login_success(key)
+        _open_session(response, challenge.username)
+    return {"recovery_codes": codes}
 
 
 @app.post("/logout")
@@ -423,10 +567,11 @@ def auth_status(
 ) -> dict[str, Any]:
     """Etat d'authentification (jamais de secret) : utilise par le frontend."""
     auth_required = _admin_auth_configured()
+    username = _session_identity(session_cookie)
     return {
         "auth_required": auth_required,
-        "authenticated": not auth_required or _touch_session(session_cookie),
-        "token_login_enabled": _API_TOKEN is not None,
+        "authenticated": not auth_required or username is not None,
+        "username": username,
         "accounts_login_enabled": accounts.is_configured(),
         "accounts_bootstrap_available": _accounts_bootstrap_available(),
     }
@@ -442,9 +587,9 @@ def _run_accounts(fn: Any, *args: Any, **kwargs: Any) -> Any:
         raise HTTPException(status_code=500, detail="Erreur interne du serveur.") from exc
 
 
-@app.get("/accounts", dependencies=[Depends(require_token)])
-def list_accounts_route() -> list[str]:
-    return _run_accounts(accounts.list_accounts)
+@app.get("/accounts")
+def list_accounts_route(_identity: str = Depends(require_session)) -> list[dict[str, Any]]:
+    return _run_accounts(accounts.list_accounts_info)
 
 
 class AccountCreateRequest(BaseModel):
@@ -461,26 +606,64 @@ _ACCOUNTS_BOOTSTRAP_LOCK = threading.Lock()
 @app.post("/accounts")
 def create_account_route(
     req: AccountCreateRequest,
-    authorization: Optional[str] = Header(default=None),
     session_cookie: Optional[str] = Cookie(default=None, alias=_SESSION_COOKIE_NAME),
 ) -> dict[str, str]:
-    """Cree un compte ; ouvert sans authentification uniquement pour le tout premier."""
+    """Cree un compte (TOTP a enroler a sa premiere connexion) ; ouvert sans
+    session uniquement pour le tout premier, et n'ouvre jamais de session."""
     with _ACCOUNTS_BOOTSTRAP_LOCK:
         bootstrap = _API_TOKEN is None and not _run_accounts(accounts.list_accounts)
         if not bootstrap:
-            require_token(authorization=authorization, session_cookie=session_cookie)
+            require_session(session_cookie=session_cookie)
         _run_accounts(accounts.create_account, req.username, req.password)
     return {"status": "ok"}
 
 
-@app.delete("/accounts/{username}", dependencies=[Depends(require_token)])
-def delete_account_route(username: str) -> dict[str, str]:
+@app.delete("/accounts/{username}")
+def delete_account_route(username: str, _identity: str = Depends(require_session)) -> dict[str, str]:
     """Supprime un compte et revoque immediatement ses sessions actives."""
     _run_accounts(accounts.delete_account, username)
-    for session_id, session in list(_SESSIONS.items()):
-        if session.identity == username:
-            del _SESSIONS[session_id]
+    _revoke_sessions(username)
+    with _CHALLENGES_LOCK:
+        _drop_challenges(username)
     return {"status": "ok"}
+
+
+class FreshCodeRequest(BaseModel):
+    code: str = ""
+
+
+def _require_fresh_totp(identity: str, code: str) -> None:
+    """Action sensible : code TOTP courant du compte connecte (pas de code de
+    secours), meme anti-rejeu et meme verrou que la connexion ; sinon 403."""
+    key = _login_throttle_key(identity)
+    _check_not_locked(key)
+    if not accounts.verify_second_factor(identity, code, allow_recovery=False):
+        _record_login_failure(key)
+        raise HTTPException(status_code=403, detail=_BAD_CODE_DETAIL)
+    _record_login_success(key)
+
+
+@app.post("/accounts/{username}/reset-totp")
+def reset_totp_route(
+    username: str, req: FreshCodeRequest, identity: str = Depends(require_session)
+) -> dict[str, str]:
+    """Efface le TOTP et les codes de secours d'un compte, revoque ses
+    sessions : il re-enrolera a sa prochaine connexion."""
+    _require_fresh_totp(identity, req.code)
+    _run_accounts(accounts.reset_totp, username)
+    _revoke_sessions(username)
+    with _CHALLENGES_LOCK:
+        _drop_challenges(username)
+    return {"status": "ok"}
+
+
+@app.post("/account/recovery-codes")
+def regenerate_recovery_codes_route(
+    req: FreshCodeRequest, identity: str = Depends(require_session)
+) -> dict[str, list[str]]:
+    """Nouveaux codes de secours du compte connecte (les anciens sont invalides)."""
+    _require_fresh_totp(identity, req.code)
+    return {"recovery_codes": _run_accounts(accounts.regenerate_recovery_codes, identity)}
 
 
 def _run_propose(**kwargs: Any) -> Any:

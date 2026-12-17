@@ -15,6 +15,7 @@ import threading
 import time
 import zipfile
 
+import pyotp
 import pytest
 from fastapi.testclient import TestClient
 
@@ -293,7 +294,7 @@ def test_auth_status_open_when_no_token_configured(reload_api):
     assert resp.json() == {
         "auth_required": False,
         "authenticated": True,
-        "token_login_enabled": False,
+        "username": None,
         "accounts_login_enabled": False,
         "accounts_bootstrap_available": False,
     }
@@ -306,55 +307,121 @@ def test_auth_status_requires_login_when_token_configured(reload_api):
     assert resp.json() == {
         "auth_required": True,
         "authenticated": False,
-        "token_login_enabled": True,
+        "username": None,
         "accounts_login_enabled": False,
         "accounts_bootstrap_available": False,
     }
 
 
+# --------------------------------------------------------------------------- #
+# Connexion web en deux temps : mot de passe, puis TOTP obligatoire (ou
+# enrolement du TOTP au premier passage). Le token API ne sert plus qu'en
+# `Authorization: Bearer` pour les appels automatiques.
+# --------------------------------------------------------------------------- #
+# Pas TOTP deja utilises par secret : le serveur refuse un code deja accepte
+# (anti-rejeu), donc chaque appel prend le pas suivant dans la fenetre +-1.
+_USED_TOTP_STEPS: dict[str, int] = {}
+
+
+def _fresh_code(secret: str) -> str:
+    totp = pyotp.TOTP(secret)
+    base = int(time.time() // 30)
+    step = max(_USED_TOTP_STEPS.get(secret, base - 2) + 1, base - 1)
+    assert step <= base + 1, "plus aucun pas TOTP libre dans la fenetre de tolerance"
+    _USED_TOTP_STEPS[secret] = step
+    return totp.at(step * 30)
+
+
+def _wrong_code(secret: str) -> str:
+    totp = pyotp.TOTP(secret)
+    base = int(time.time() // 30)
+    valid = {totp.at((base + offset) * 30) for offset in (-2, -1, 0, 1, 2)}
+    return next(c for c in ("000000", "111111", "222222", "333333") if c not in valid)
+
+
+def _enroll(client, username: str, password: str) -> tuple[str, list[str]]:
+    """Premiere connexion d'un compte sans TOTP : enrolement complet,
+    renvoie (secret, codes de secours). La session est posee sur `client`."""
+    resp = client.post("/login", json={"username": username, "password": password})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["step"] == "totp_setup"
+    setup = client.post("/login/totp/setup", json={"challenge": body["challenge"]})
+    assert setup.status_code == 200, setup.text
+    secret = setup.json()["secret"]
+    confirm = client.post(
+        "/login/totp/confirm", json={"challenge": body["challenge"], "code": _fresh_code(secret)}
+    )
+    assert confirm.status_code == 200, confirm.text
+    return secret, confirm.json()["recovery_codes"]
+
+
+def _login(client, username: str, password: str, secret: str | None = None) -> str:
+    """Connexion complete (enrolement si besoin) ; renvoie le secret TOTP."""
+    if secret is None:
+        return _enroll(client, username, password)[0]
+    resp = client.post("/login", json={"username": username, "password": password})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["step"] == "totp"
+    done = client.post("/login/totp", json={"challenge": body["challenge"], "code": _fresh_code(secret)})
+    assert done.status_code == 200, done.text
+    return secret
+
+
+def _accounts_api(reload_api, tmp_path, **env):
+    """Instance avec token API + fichier de comptes, et un compte admin1."""
+    settings = {
+        "NFOGEN_API_TOKEN": "secret123",
+        "NFOGEN_ACCOUNTS_FILE": str(tmp_path / "accounts.json"),
+        "NFOGEN_PROFILES_DIR": str(tmp_path / "profiles"),
+    }
+    settings.update(env)
+    mod = reload_api(**settings)
+    mod.accounts.create_account("admin1", "motdepasse1")
+    return mod
+
+
 def test_login_sets_httponly_session_cookie_and_unlocks_access(reload_api, tmp_path):
     """Regression : remplace le stockage du token en localStorage cote
     frontend (alerte CodeQL "Clear text storage of sensitive information").
-    Le cookie pose par /login doit etre httpOnly (jamais lisible par du
-    JavaScript), et doit a lui seul suffire pour passer require_token. Teste
-    via /profiles/store (toujours protegee), pas /generate (ouverte par
-    defaut, cf. section dediee)."""
-    mod = reload_api(NFOGEN_API_TOKEN="secret123", NFOGEN_PROFILES_DIR=str(tmp_path))
+    Le cookie pose a la fin de la connexion doit etre httpOnly (jamais lisible
+    par du JavaScript), et doit a lui seul suffire pour passer require_token."""
+    mod = _accounts_api(reload_api, tmp_path)
     client = TestClient(mod.app)
 
-    login = client.post("/login", json={"token": "secret123"})
-    assert login.status_code == 200
+    _login(client, "admin1", "motdepasse1")
     cookie = next(c for c in client.cookies.jar if c.name == "nfogen_session")
     assert cookie._rest.get("HttpOnly") is not None or cookie.has_nonstandard_attr("HttpOnly")
 
-    status = client.get("/auth/status")
-    body = status.json()
+    body = client.get("/auth/status").json()
     assert body["auth_required"] is True
     assert body["authenticated"] is True
 
-    resp = client.get("/profiles/store")
-    assert resp.status_code == 200
+    assert client.get("/profiles/store").status_code == 200
 
 
-def test_login_rejects_wrong_token(reload_api, tmp_path):
+def test_login_with_token_is_refused(reload_api, tmp_path):
     mod = reload_api(NFOGEN_API_TOKEN="secret123", NFOGEN_PROFILES_DIR=str(tmp_path))
     client = TestClient(mod.app)
-    resp = client.post("/login", json={"token": "mauvais"})
-    assert resp.status_code == 401
+    resp = client.post("/login", json={"token": "secret123"})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "La connexion web par token API n'existe plus : utilisez un compte."
+    assert not any(c.name == "nfogen_session" for c in client.cookies.jar)
     assert client.get("/profiles/store").status_code == 401
 
 
 def test_login_requires_auth_to_be_configured(reload_api):
-    mod = reload_api(NFOGEN_API_TOKEN=None)
+    mod = reload_api(NFOGEN_API_TOKEN=None, NFOGEN_ACCOUNTS_FILE=None)
     client = TestClient(mod.app)
-    resp = client.post("/login", json={"token": "peu-importe"})
+    resp = client.post("/login", json={"username": "admin1", "password": "peu-importe"})
     assert resp.status_code == 400
 
 
 def test_logout_clears_session_cookie(reload_api, tmp_path):
-    mod = reload_api(NFOGEN_API_TOKEN="secret123", NFOGEN_PROFILES_DIR=str(tmp_path))
+    mod = _accounts_api(reload_api, tmp_path)
     client = TestClient(mod.app)
-    client.post("/login", json={"token": "secret123"})
+    _login(client, "admin1", "motdepasse1")
     assert client.get("/profiles/store").status_code == 200
 
     logout = client.post("/logout")
@@ -362,25 +429,284 @@ def test_logout_clears_session_cookie(reload_api, tmp_path):
     assert client.get("/profiles/store").status_code == 401
 
 
+def test_password_alone_opens_no_session(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    resp = client.post("/login", json={"username": "admin1", "password": "motdepasse1"})
+    assert resp.status_code == 200
+    assert not any(c.name == "nfogen_session" for c in client.cookies.jar)
+    assert client.get("/profiles/store").status_code == 401
+    assert client.get("/auth/status").json()["authenticated"] is False
+
+
+def test_first_login_forces_totp_setup(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    assert body["step"] == "totp_setup"
+    assert body["challenge"]
+
+    setup = client.post("/login/totp/setup", json={"challenge": body["challenge"]})
+    assert setup.status_code == 200
+    data = setup.json()
+    assert data["otpauth_uri"].startswith("otpauth://totp/")
+    assert data["qr_data_uri"].startswith("data:image/svg+xml")
+    # rappeler setup renvoie le meme secret (garde dans le challenge)
+    again = client.post("/login/totp/setup", json={"challenge": body["challenge"]}).json()
+    assert again["secret"] == data["secret"]
+    # rien n'est ecrit avant la confirmation
+    assert mod.accounts.has_totp("admin1") is False
+
+
+def test_enrolled_login_asks_totp(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    secret = _login(TestClient(mod.app), "admin1", "motdepasse1")
+
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    assert body["step"] == "totp"
+    resp = client.post("/login/totp", json={"challenge": body["challenge"], "code": _fresh_code(secret)})
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+    assert client.get("/profiles/store").status_code == 200
+
+
+def test_confirm_returns_recovery_codes_and_session(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    secret = client.post("/login/totp/setup", json={"challenge": body["challenge"]}).json()["secret"]
+
+    challenge = body["challenge"]
+    bad = client.post("/login/totp/confirm", json={"challenge": challenge, "code": _wrong_code(secret)})
+    assert bad.status_code == 401
+    assert mod.accounts.has_totp("admin1") is False
+
+    resp = client.post("/login/totp/confirm", json={"challenge": challenge, "code": _fresh_code(secret)})
+    assert resp.status_code == 200
+    codes = resp.json()["recovery_codes"]
+    assert len(codes) == 8
+    assert len(set(codes)) == 8
+    assert mod.accounts.has_totp("admin1") is True
+    assert client.get("/profiles/store").status_code == 200
+
+
+def test_recovery_code_logs_in(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    _secret, codes = _enroll(TestClient(mod.app), "admin1", "motdepasse1")
+
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    resp = client.post("/login/totp", json={"challenge": body["challenge"], "code": codes[0]})
+    assert resp.status_code == 200
+    assert client.get("/profiles/store").status_code == 200
+
+    # usage unique
+    other = TestClient(mod.app)
+    body = other.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    reuse = other.post("/login/totp", json={"challenge": body["challenge"], "code": codes[0]})
+    assert reuse.status_code == 401
+
+
+def test_wrong_totp_counts_toward_lockout(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    secret = _login(TestClient(mod.app), "admin1", "motdepasse1")
+
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    for _ in range(5):
+        resp = client.post("/login/totp", json={"challenge": body["challenge"], "code": _wrong_code(secret)})
+        assert resp.status_code == 401
+    locked = client.post("/login/totp", json={"challenge": body["challenge"], "code": _fresh_code(secret)})
+    assert locked.status_code == 429
+    # le verrou porte sur l'identifiant : le mot de passe aussi est bloque
+    again = client.post("/login", json={"username": "admin1", "password": "motdepasse1"})
+    assert again.status_code == 429
+
+
+def test_password_success_does_not_reset_totp_failures(reload_api, tmp_path):
+    """Sinon, connaissant le mot de passe, on pourrait enchainer 4 essais
+    TOTP, se reconnecter (remise a zero), et recommencer sans fin."""
+    mod = _accounts_api(reload_api, tmp_path)
+    secret = _login(TestClient(mod.app), "admin1", "motdepasse1")
+
+    client = TestClient(mod.app)
+    for _ in range(5):
+        body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+        resp = client.post("/login/totp", json={"challenge": body["challenge"], "code": _wrong_code(secret)})
+        assert resp.status_code == 401
+    assert client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).status_code == 429
+
+
+def test_expired_challenge_rejected(reload_api, tmp_path, monkeypatch):
+    mod = _accounts_api(reload_api, tmp_path)
+    secret = _login(TestClient(mod.app), "admin1", "motdepasse1")
+
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    real_monotonic = time.monotonic
+    monkeypatch.setattr(mod.time, "monotonic", lambda: real_monotonic() + 301)
+    resp = client.post("/login/totp", json={"challenge": body["challenge"], "code": _fresh_code(secret)})
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == "Étape de connexion expirée, recommencez."
+    assert client.get("/auth/status").json()["authenticated"] is False
+
+
+def test_unknown_challenge_rejected(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    for path, payload in (
+        ("/login/totp", {"challenge": "inconnu", "code": "123456"}),
+        ("/login/totp/setup", {"challenge": "inconnu"}),
+        ("/login/totp/confirm", {"challenge": "inconnu", "code": "123456"}),
+    ):
+        resp = client.post(path, json=payload)
+        assert resp.status_code == 401, path
+        assert resp.json()["detail"] == "Étape de connexion expirée, recommencez."
+
+
+def test_challenge_single_use(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    secret = _login(TestClient(mod.app), "admin1", "motdepasse1")
+
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    ok = client.post("/login/totp", json={"challenge": body["challenge"], "code": _fresh_code(secret)})
+    assert ok.status_code == 200
+
+    other = TestClient(mod.app)
+    reuse = other.post("/login/totp", json={"challenge": body["challenge"], "code": _fresh_code(secret)})
+    assert reuse.status_code == 401
+    assert other.get("/auth/status").json()["authenticated"] is False
+
+
+def test_setup_challenge_single_use(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    secret = client.post("/login/totp/setup", json={"challenge": body["challenge"]}).json()["secret"]
+    challenge = body["challenge"]
+    ok = client.post("/login/totp/confirm", json={"challenge": challenge, "code": _fresh_code(secret)})
+    assert ok.status_code == 200
+
+    reuse = TestClient(mod.app).post("/login/totp/setup", json={"challenge": body["challenge"]})
+    assert reuse.status_code == 401
+
+
+def test_totp_challenge_unusable_for_setup(reload_api, tmp_path):
+    """Un challenge de l'etape `totp` (compte deja enrole) ne doit jamais
+    permettre de remplacer le second facteur avec le seul mot de passe."""
+    mod = _accounts_api(reload_api, tmp_path)
+    secret = _login(TestClient(mod.app), "admin1", "motdepasse1")
+
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    assert body["step"] == "totp"
+    assert client.post("/login/totp/setup", json={"challenge": body["challenge"]}).status_code in (401, 409)
+    other_secret = mod.accounts.new_totp_secret()
+    confirm = client.post(
+        "/login/totp/confirm", json={"challenge": body["challenge"], "code": pyotp.TOTP(other_secret).now()}
+    )
+    assert confirm.status_code in (401, 409)
+    # le secret d'origine est intact
+    _login(TestClient(mod.app), "admin1", "motdepasse1", secret)
+
+
+def test_setup_challenge_unusable_for_totp_step(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    assert body["step"] == "totp_setup"
+    resp = client.post("/login/totp", json={"challenge": body["challenge"], "code": "123456"})
+    assert resp.status_code == 401
+    assert client.get("/auth/status").json()["authenticated"] is False
+
+
+def test_setup_refused_if_totp_enrolled_meanwhile(reload_api, tmp_path):
+    """Deux challenges `totp_setup` ouverts en parallele : une fois le TOTP
+    enrole par l'un, l'autre ne doit plus pouvoir l'ecraser."""
+    mod = _accounts_api(reload_api, tmp_path)
+    first = TestClient(mod.app)
+    second = TestClient(mod.app)
+    body1 = first.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    body2 = second.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    secret2 = second.post("/login/totp/setup", json={"challenge": body2["challenge"]}).json()["secret"]
+    secret1 = first.post("/login/totp/setup", json={"challenge": body1["challenge"]}).json()["secret"]
+    ok = first.post(
+        "/login/totp/confirm", json={"challenge": body1["challenge"], "code": _fresh_code(secret1)}
+    )
+    assert ok.status_code == 200
+
+    late = second.post(
+        "/login/totp/confirm", json={"challenge": body2["challenge"], "code": _fresh_code(secret2)}
+    )
+    assert late.status_code == 409
+    # le challenge refuse est retire : plus utilisable ensuite
+    assert second.post("/login/totp/setup", json={"challenge": body2["challenge"]}).status_code == 401
+
+    third = TestClient(mod.app)
+    body3 = third.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    assert body3["step"] == "totp"
+    assert second.get("/auth/status").json()["authenticated"] is False
+    _login(TestClient(mod.app), "admin1", "motdepasse1", secret1)
+
+
+def test_setup_refused_if_totp_enrolled_before_setup(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    late = TestClient(mod.app)
+    body = late.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    assert body["step"] == "totp_setup"
+    _login(TestClient(mod.app), "admin1", "motdepasse1")
+    assert late.post("/login/totp/setup", json={"challenge": body["challenge"]}).status_code == 409
+
+
+def test_confirm_requires_setup_first(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    resp = client.post("/login/totp/confirm", json={"challenge": body["challenge"], "code": "123456"})
+    assert resp.status_code == 400
+    assert mod.accounts.has_totp("admin1") is False
+
+
+def test_auth_status_reports_username(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    assert client.get("/auth/status").json()["username"] is None
+    _login(client, "admin1", "motdepasse1")
+    body = client.get("/auth/status").json()
+    assert body["authenticated"] is True
+    assert body["username"] == "admin1"
+    assert "token_login_enabled" not in body
+    # le token Bearer n'est pas une session web : pas d'identite
+    bearer = TestClient(mod.app).get("/auth/status", headers={"Authorization": "Bearer secret123"}).json()
+    assert bearer["username"] is None
+
+
 # --------------------------------------------------------------------------- #
-# Comptes administrateurs nommes (NFOGEN_ACCOUNTS_FILE) : alternative au
-# token partage, meme role unique. Voir nfogen/accounts.py.
+# Comptes administrateurs nommes (NFOGEN_ACCOUNTS_FILE). Leur gestion est
+# reservee a une session web (passee par le TOTP) : le token Bearer est
+# refuse sur /accounts*, sauf l'amorcage du tout premier compte.
 # --------------------------------------------------------------------------- #
 def test_accounts_bootstrap_open_without_auth_on_fully_open_instance(reload_api, tmp_path):
     """Le tout premier compte peut etre cree sans authentification, mais
     UNIQUEMENT si rien ne protege encore l'instance (ni token, ni compte
     existant) : equivalent a activer la protection depuis un etat
-    entierement ouvert, pas a la contourner."""
+    entierement ouvert, pas a la contourner. La creation n'ouvre pas de
+    session : on passe ensuite par la connexion et l'enrolement TOTP."""
     mod = reload_api(NFOGEN_API_TOKEN=None, NFOGEN_ACCOUNTS_FILE=str(tmp_path / "accounts.json"))
     client = TestClient(mod.app)
     assert client.get("/auth/status").json()["accounts_bootstrap_available"] is True
 
     resp = client.post("/accounts", json={"username": "admin1", "password": "secret123"})
     assert resp.status_code == 200
-    assert client.get("/auth/status").json()["accounts_bootstrap_available"] is False
+    status = client.get("/auth/status").json()
+    assert status["accounts_bootstrap_available"] is False
+    assert status["authenticated"] is False
 
     login = client.post("/login", json={"username": "admin1", "password": "secret123"})
     assert login.status_code == 200
+    assert login.json()["step"] == "totp_setup"
 
 
 def test_accounts_bootstrap_blocked_once_token_configured(reload_api, tmp_path):
@@ -406,8 +732,8 @@ def test_accounts_bootstrap_is_not_a_race(reload_api, tmp_path):
     """Deux requetes POST /accounts concurrentes, toutes deux lancees pendant
     la fenetre de bootstrap (aucun compte encore visible), ne doivent PAS
     pouvoir creer chacune un compte sans authentification : une seule doit
-    reussir, l'autre doit retomber sur `require_token` (401, puisqu'un compte
-    existe desormais). Sans le verrou de `create_account_route`
+    reussir, l'autre doit retomber sur `require_session` (401, puisqu'un
+    compte existe desormais). Sans le verrou de `create_account_route`
     (`_ACCOUNTS_BOOTSTRAP_LOCK`), FastAPI execute les routes synchrones dans
     un threadpool -- les deux requetes pourraient lire "aucun compte" avant
     que l'une n'ait ecrit le sien, et donc toutes deux passer le controle de
@@ -446,16 +772,38 @@ def test_accounts_bootstrap_is_not_a_race(reload_api, tmp_path):
     assert len(original_list_accounts()) == 1
 
 
-def test_accounts_create_requires_token_once_protected(reload_api, tmp_path):
-    mod = reload_api(NFOGEN_API_TOKEN="secret123", NFOGEN_ACCOUNTS_FILE=str(tmp_path / "accounts.json"))
+def test_accounts_create_requires_session_once_protected(reload_api, tmp_path):
+    mod = reload_api(NFOGEN_API_TOKEN=None, NFOGEN_ACCOUNTS_FILE=str(tmp_path / "accounts.json"))
     client = TestClient(mod.app)
-    resp = client.post(
-        "/accounts",
-        json={"username": "admin1", "password": "secret123"},
-        headers={"Authorization": "Bearer secret123"},
-    )
+    client.post("/accounts", json={"username": "admin1", "password": "secret123"})  # amorcage
+    _login(client, "admin1", "secret123")
+
+    resp = client.post("/accounts", json={"username": "admin2", "password": "autresecret"})
     assert resp.status_code == 200
-    assert client.get("/accounts", headers={"Authorization": "Bearer secret123"}).json() == ["admin1"]
+    assert client.get("/accounts").json() == [
+        {"username": "admin1", "totp_enabled": True},
+        {"username": "admin2", "totp_enabled": False},
+    ]
+    # un compte cree ainsi n'a pas de session : il enrolera son TOTP
+    first = TestClient(mod.app).post("/login", json={"username": "admin2", "password": "autresecret"})
+    assert first.json()["step"] == "totp_setup"
+
+
+def test_accounts_routes_refuse_bearer_token(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    headers = {"Authorization": "Bearer secret123"}
+    assert client.get("/accounts", headers=headers).status_code == 401
+    assert client.post(
+        "/accounts", json={"username": "admin2", "password": "autresecret"}, headers=headers
+    ).status_code == 401
+    assert client.delete("/accounts/admin1", headers=headers).status_code == 401
+    reset = client.post("/accounts/admin1/reset-totp", json={"code": "123456"}, headers=headers)
+    assert reset.status_code == 401
+    assert client.post("/account/recovery-codes", json={"code": "123456"}, headers=headers).status_code == 401
+    assert mod.accounts.list_accounts() == ["admin1"]
+    # le token garde toutes les autres routes protegees
+    assert client.get("/profiles/store", headers=headers).status_code == 200
 
 
 def test_accounts_login_unlocks_profile_management(reload_api, tmp_path):
@@ -468,8 +816,7 @@ def test_accounts_login_unlocks_profile_management(reload_api, tmp_path):
     login = client.post("/login", json={"username": "admin1", "password": "mauvais"})
     assert login.status_code == 401
 
-    login = client.post("/login", json={"username": "admin1", "password": "secret123"})
-    assert login.status_code == 200
+    _login(client, "admin1", "secret123")
     assert client.get("/profiles/store").status_code == 400  # NFOGEN_PROFILES_DIR absente, mais authentifie
 
 
@@ -477,34 +824,85 @@ def test_accounts_delete_revokes_active_sessions_immediately(reload_api, tmp_pat
     """L'interet de comptes distincts : revoquer UN acces precis sans
     toucher aux autres. Une session deja ouverte pour le compte supprime
     doit cesser de fonctionner immediatement, pas seulement au redemarrage."""
-    mod = reload_api(
-        NFOGEN_API_TOKEN="secret123",
-        NFOGEN_ACCOUNTS_FILE=str(tmp_path / "accounts.json"),
-        NFOGEN_PROFILES_DIR=str(tmp_path / "profiles"),
-    )
-    admin_client = TestClient(mod.app)
-    headers = {"Authorization": "Bearer secret123"}
-    admin_client.post("/accounts", json={"username": "admin1", "password": "secret123"}, headers=headers)
+    mod = _accounts_api(reload_api, tmp_path)
     # un 2e compte : supprimer le dernier compte restant est refuse (cf.
     # test_accounts_delete_refuses_last_account), il en faut un autre.
-    admin_client.post("/accounts", json={"username": "admin2", "password": "autresecret"}, headers=headers)
+    mod.accounts.create_account("admin2", "autresecret")
 
     victim_client = TestClient(mod.app)
-    victim_client.post("/login", json={"username": "admin1", "password": "secret123"})
+    _login(victim_client, "admin1", "motdepasse1")
     assert victim_client.get("/profiles/store").status_code == 200  # session valable
 
-    admin_client.delete("/accounts/admin1", headers=headers)
+    admin_client = TestClient(mod.app)
+    _login(admin_client, "admin2", "autresecret")
+    assert admin_client.delete("/accounts/admin1").status_code == 200
     assert victim_client.get("/profiles/store").status_code == 401  # session revoquee
+    assert admin_client.get("/profiles/store").status_code == 200
 
 
 def test_accounts_delete_refuses_last_account(reload_api, tmp_path):
-    mod = reload_api(NFOGEN_API_TOKEN="secret123", NFOGEN_ACCOUNTS_FILE=str(tmp_path / "accounts.json"))
+    mod = _accounts_api(reload_api, tmp_path)
     client = TestClient(mod.app)
-    headers = {"Authorization": "Bearer secret123"}
-    client.post("/accounts", json={"username": "admin1", "password": "secret123"}, headers=headers)
+    _login(client, "admin1", "motdepasse1")
 
-    resp = client.delete("/accounts/admin1", headers=headers)
+    resp = client.delete("/accounts/admin1")
     assert resp.status_code == 400
+
+
+def test_reset_totp_requires_fresh_code(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    mod.accounts.create_account("admin2", "autresecret")
+    admin = TestClient(mod.app)
+    admin_secret, admin_codes = _enroll(admin, "admin1", "motdepasse1")
+    target = TestClient(mod.app)
+    _login(target, "admin2", "autresecret")
+    assert target.get("/profiles/store").status_code == 200
+
+    assert admin.post("/accounts/admin2/reset-totp", json={}).status_code == 403
+    wrong = admin.post("/accounts/admin2/reset-totp", json={"code": _wrong_code(admin_secret)})
+    assert wrong.status_code == 403
+    assert wrong.json()["detail"] == "Code de vérification invalide."
+    # un code de secours ne suffit pas pour une action sensible
+    assert admin.post("/accounts/admin2/reset-totp", json={"code": admin_codes[0]}).status_code == 403
+    assert mod.accounts.has_totp("admin2") is True
+
+    ok = admin.post("/accounts/admin2/reset-totp", json={"code": _fresh_code(admin_secret)})
+    assert ok.status_code == 200
+    assert mod.accounts.has_totp("admin2") is False
+    assert target.get("/profiles/store").status_code == 401  # sessions de la cible revoquees
+    assert admin.get("/profiles/store").status_code == 200
+    again = TestClient(mod.app).post("/login", json={"username": "admin2", "password": "autresecret"})
+    assert again.json()["step"] == "totp_setup"
+
+
+def test_regenerate_recovery_codes_requires_fresh_code(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    secret, old_codes = _enroll(client, "admin1", "motdepasse1")
+
+    assert client.post("/account/recovery-codes", json={}).status_code == 403
+    assert client.post("/account/recovery-codes", json={"code": _wrong_code(secret)}).status_code == 403
+    assert client.post("/account/recovery-codes", json={"code": old_codes[0]}).status_code == 403
+
+    resp = client.post("/account/recovery-codes", json={"code": _fresh_code(secret)})
+    assert resp.status_code == 200
+    new_codes = resp.json()["recovery_codes"]
+    assert len(new_codes) == 8
+    assert not set(new_codes) & set(old_codes)
+
+    other = TestClient(mod.app)
+    body = other.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    challenge = body["challenge"]
+    assert other.post("/login/totp", json={"challenge": challenge, "code": old_codes[1]}).status_code == 401
+    assert other.post("/login/totp", json={"challenge": challenge, "code": new_codes[0]}).status_code == 200
+
+
+def test_sensitive_account_routes_require_session(reload_api, tmp_path):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    assert client.get("/accounts").status_code == 401
+    assert client.post("/accounts/admin1/reset-totp", json={"code": "123456"}).status_code == 401
+    assert client.post("/account/recovery-codes", json={"code": "123456"}).status_code == 401
 
 
 def test_login_lockout_after_too_many_failed_attempts(reload_api, tmp_path):
@@ -521,62 +919,16 @@ def test_login_lockout_after_too_many_failed_attempts(reload_api, tmp_path):
 
 
 def test_login_lockout_is_per_account_not_global(reload_api, tmp_path):
-    mod = reload_api(NFOGEN_API_TOKEN=None, NFOGEN_ACCOUNTS_FILE=str(tmp_path / "accounts.json"))
+    mod = _accounts_api(reload_api, tmp_path)
+    mod.accounts.create_account("admin2", "autresecret")
     client = TestClient(mod.app)
-    client.post("/accounts", json={"username": "admin1", "password": "secret123"})  # amorcage
-    client.post("/login", json={"username": "admin1", "password": "secret123"})
-    # cree admin2 via la session d'admin1 (aucun token configure dans ce test)
-    client.post("/accounts", json={"username": "admin2", "password": "autresecret"})
 
     for _ in range(5):
         client.post("/login", json={"username": "admin1", "password": "mauvais"})
+    assert client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).status_code == 429
 
     # admin1 verrouille, mais admin2 doit toujours pouvoir se connecter normalement
-    client2 = TestClient(mod.app)
-    resp = client2.post("/login", json={"username": "admin2", "password": "autresecret"})
-    assert resp.status_code == 200
-
-
-def test_login_lockout_on_token_is_per_ip_not_global(reload_api):
-    """Le login par token n'a qu'un seul "compte" partage : le verrou
-    anti-bruteforce doit se faire par IP source, pas globalement -- sinon un
-    tiers anonyme peut bloquer le login par token pour tout le monde en
-    enchainant des echecs (cf. audit)."""
-    mod = reload_api(NFOGEN_API_TOKEN="secret123")
-    attacker = TestClient(mod.app, client=("1.2.3.4", 12345))
-    victim = TestClient(mod.app, client=("5.6.7.8", 12345))
-
-    for _ in range(5):
-        resp = attacker.post("/login", json={"token": "mauvais"})
-        assert resp.status_code == 401
-
-    locked = attacker.post("/login", json={"token": "secret123"})
-    assert locked.status_code == 429
-
-    # victim, depuis une autre IP, n'est pas affecte par le verrou de attacker
-    resp = victim.post("/login", json={"token": "secret123"})
-    assert resp.status_code == 200
-
-
-def test_login_lockout_on_token_trusts_forwarded_for_when_enabled(reload_api):
-    """Le verrou par IP du login token (cf. plus haut) beneficie du meme
-    en-tete de confiance : sans NFOGEN_TRUST_PROXY_HEADERS, deux clients
-    reels derriere le meme reverse proxy partageraient le meme verrou."""
-    mod = reload_api(NFOGEN_API_TOKEN="secret123", NFOGEN_TRUST_PROXY_HEADERS="1")
-    client = TestClient(mod.app, client=("127.0.0.1", 12345))
-
-    for _ in range(5):
-        resp = client.post(
-            "/login", json={"token": "mauvais"}, headers={"X-Forwarded-For": "1.2.3.4"}
-        )
-        assert resp.status_code == 401
-
-    # Meme IP TCP source (127.0.0.1, le reverse proxy), mais IP forwardee
-    # differente -> pas affecte par le verrou de 1.2.3.4.
-    resp = client.post(
-        "/login", json={"token": "secret123"}, headers={"X-Forwarded-For": "5.6.7.8"}
-    )
-    assert resp.status_code == 200
+    _login(TestClient(mod.app), "admin2", "autresecret")
 
 
 def test_login_requires_some_credential(reload_api):
@@ -592,9 +944,9 @@ def test_login_requires_some_credential(reload_api):
 # totalement inactive -- un cookie vole restait valable indefiniment. Deux
 # mecanismes independants, testes separement : inactivite (glissante) et duree
 # de vie absolue (non glissante, protege meme un cookie reutilise a intervalles
-# reguliers). `_LOGIN_ATTEMPTS`/`_SESSIONS` sont aussi purges pour eviter une
-# croissance non bornee (attaquant anonyme sur /login avec des identifiants
-# distincts, sessions jamais reutilisees).
+# reguliers). `_LOGIN_ATTEMPTS`/`_SESSIONS`/`_CHALLENGES` sont aussi purges pour
+# eviter une croissance non bornee (attaquant anonyme sur /login avec des
+# identifiants distincts, sessions ou challenges jamais reutilises).
 # --------------------------------------------------------------------------- #
 def test_session_default_timeouts_match_documented_defaults(reload_api):
     """24h d'inactivite, 7 jours de duree de vie absolue -- valeurs par defaut
@@ -608,27 +960,27 @@ def test_session_expires_after_real_idle_timeout(reload_api, tmp_path):
     """Bout en bout, avec un vrai delai (pas de mock d'horloge) : prouve que
     NFOGEN_SESSION_IDLE_TIMEOUT_MINUTES est bien branchee jusqu'a l'appel HTTP,
     pas seulement en isolation sur les fonctions internes ci-dessous."""
-    mod = reload_api(
-        NFOGEN_API_TOKEN="secret123",
-        NFOGEN_PROFILES_DIR=str(tmp_path),
-        NFOGEN_SESSION_IDLE_TIMEOUT_MINUTES="0.002",  # ~0.12s
-    )
+    mod = _accounts_api(reload_api, tmp_path, NFOGEN_SESSION_IDLE_TIMEOUT_MINUTES="0.002")  # ~0.12s
     client = TestClient(mod.app)
-    client.post("/login", json={"token": "secret123"})
+    _login(client, "admin1", "motdepasse1")
     assert client.get("/profiles/store").status_code == 200
 
     time.sleep(0.3)
     assert client.get("/profiles/store").status_code == 401
 
 
-def test_touch_session_expires_on_idle_timeout(reload_api, monkeypatch):
+def _session_cookie(client) -> str:
+    return next(c.value for c in client.cookies.jar if c.name == "nfogen_session")
+
+
+def test_touch_session_expires_on_idle_timeout(reload_api, tmp_path, monkeypatch):
     """Version deterministe (sans sleep) de la meme garantie, sur la fonction
     interne : `_touch_session` purge IMMEDIATEMENT une session expiree par
     inactivite, sans attendre le balayage periodique."""
-    mod = reload_api(NFOGEN_API_TOKEN="secret123")
+    mod = _accounts_api(reload_api, tmp_path)
     client = TestClient(mod.app)
-    resp = client.post("/login", json={"token": "secret123"})
-    cookie = resp.cookies.get("nfogen_session")
+    _login(client, "admin1", "motdepasse1")
+    cookie = _session_cookie(client)
     assert cookie in mod._SESSIONS
 
     monkeypatch.setattr(mod, "_SESSION_IDLE_TIMEOUT_SECONDS", -1.0)  # deja "expiree" par definition
@@ -640,9 +992,9 @@ def test_touch_session_expires_at_max_lifetime_despite_recent_activity(reload_ap
     """La duree de vie ABSOLUE n'est pas glissante : une session tres recemment
     utilisee (idle timeout large, donc pas expiree par inactivite) doit quand
     meme expirer si sa duree de vie totale depasse NFOGEN_SESSION_MAX_LIFETIME_HOURS."""
-    mod = reload_api(NFOGEN_API_TOKEN="secret123", NFOGEN_PROFILES_DIR=str(tmp_path))
+    mod = _accounts_api(reload_api, tmp_path)
     client = TestClient(mod.app)
-    client.post("/login", json={"token": "secret123"})
+    _login(client, "admin1", "motdepasse1")
     assert client.get("/profiles/store").status_code == 200  # rafraichit last_seen
 
     monkeypatch.setattr(mod, "_SESSION_MAX_LIFETIME_SECONDS", -1.0)  # deja "trop vieille" par definition
@@ -667,11 +1019,11 @@ def test_sweep_removes_stale_login_attempts(reload_api, monkeypatch):
     assert "un_identifiant_quelconque" not in mod._LOGIN_ATTEMPTS
 
 
-def test_sweep_removes_expired_sessions(reload_api, monkeypatch):
-    mod = reload_api(NFOGEN_API_TOKEN="secret123")
+def test_sweep_removes_expired_sessions(reload_api, tmp_path, monkeypatch):
+    mod = _accounts_api(reload_api, tmp_path)
     client = TestClient(mod.app)
-    resp = client.post("/login", json={"token": "secret123"})
-    cookie = resp.cookies.get("nfogen_session")
+    _login(client, "admin1", "motdepasse1")
+    cookie = _session_cookie(client)
     assert cookie in mod._SESSIONS
 
     monkeypatch.setattr(mod, "_SESSION_IDLE_TIMEOUT_SECONDS", -1.0)
@@ -679,6 +1031,19 @@ def test_sweep_removes_expired_sessions(reload_api, monkeypatch):
     monkeypatch.setattr(mod, "_last_sweep", 0.0)
     mod._sweep_stale_entries()
     assert cookie not in mod._SESSIONS
+
+
+def test_sweep_removes_expired_challenges(reload_api, tmp_path, monkeypatch):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    assert body["challenge"] in mod._CHALLENGES
+
+    monkeypatch.setattr(mod, "_CHALLENGE_TTL_SECONDS", -1.0)
+    monkeypatch.setattr(mod, "_SWEEP_INTERVAL_SECONDS", -1.0)
+    monkeypatch.setattr(mod, "_last_sweep", 0.0)
+    mod._sweep_stale_entries()
+    assert body["challenge"] not in mod._CHALLENGES
 
 
 def test_sweep_is_throttled_and_does_not_scan_every_request(reload_api, monkeypatch):
