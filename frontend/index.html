@@ -7,6 +7,15 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>NFOGen.nfo</title>
+    <script>
+      // Theme choisi dans Reglages, pose avant le premier rendu (sinon flash
+      // du vert par defaut). Memes cles/valeurs que src/theme.ts.
+      try {
+        var t = localStorage.getItem("nfogen.theme"), m = localStorage.getItem("nfogen.mode");
+        if (["bleu", "violet", "rose", "graphite"].indexOf(t) >= 0) document.documentElement.dataset.theme = t;
+        if (m === "light" || m === "dark") document.documentElement.dataset.mode = m;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

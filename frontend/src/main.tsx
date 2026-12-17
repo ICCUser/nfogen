@@ -17,6 +17,9 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "./index.css";
 import App from "./App.tsx";
+import { initAppearance } from "./theme";
+
+initAppearance();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

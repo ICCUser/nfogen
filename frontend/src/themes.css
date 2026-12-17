@@ -1,0 +1,224 @@
+/* Themes de couleur (Reglages > Apparence, voir src/theme.ts).
+
+   Le vert clair est le jeu par defaut, declare dans index.css (@theme).
+   Ici : sa version sombre, puis 4 autres teintes, chacune en clair et en
+   sombre. Les 4 teintes sont DERIVEES du vert (memes luminosites OKLCH,
+   teinte changee) : les contrastes deja valides restent les memes. Les
+   couleurs d'etat (good/warn/crit/info) ne changent pas d'un theme a
+   l'autre -- seule la luminosite les fait varier.
+
+   Luminosite : data-mode="dark" force le sombre, data-mode="light" force
+   le clair, sans attribut on suit prefers-color-scheme. Chaque regle
+   sombre existe donc deux fois : forcee, et dans la media query. */
+
+:root {
+  color-scheme: light dark;
+}
+:root[data-mode="light"] {
+  color-scheme: light;
+}
+:root[data-mode="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="bleu"] {
+  --color-bg: #f5f7f9;
+  --color-surface: #ffffff;
+  --color-surface-2: #eef0f3;
+  --color-ink: #161e26;
+  --color-ink-dim: #4e5965;
+  --color-ink-faint: #7d8894;
+  --color-line: #d7dee6;
+  --color-line-strong: #afbac6;
+  --color-accent: #185ba6;
+  --color-accent-ink: #11437d;
+}
+
+:root[data-theme="violet"] {
+  --color-bg: #f6f6f8;
+  --color-surface: #ffffff;
+  --color-surface-2: #f0eff3;
+  --color-ink: #1d1b26;
+  --color-ink-dim: #585564;
+  --color-ink-faint: #878493;
+  --color-line: #dedce5;
+  --color-line-strong: #b9b6c5;
+  --color-accent: #63479f;
+  --color-accent-ink: #493478;
+}
+
+:root[data-theme="rose"] {
+  --color-bg: #f8f5f7;
+  --color-surface: #ffffff;
+  --color-surface-2: #f3eff0;
+  --color-ink: #25191e;
+  --color-ink-dim: #63535a;
+  --color-ink-faint: #928188;
+  --color-line: #e4dade;
+  --color-line-strong: #c4b3ba;
+  --color-accent: #90365f;
+  --color-accent-ink: #6c2747;
+}
+
+:root[data-theme="graphite"] {
+  --color-bg: #f6f6f8;
+  --color-surface: #ffffff;
+  --color-surface-2: #eff0f2;
+  --color-ink: #1a1d23;
+  --color-ink-dim: #535860;
+  --color-ink-faint: #82878f;
+  --color-line: #dadee2;
+  --color-line-strong: #b4b9c1;
+  --color-accent: #585c61;
+  --color-accent-ink: #414448;
+}
+
+:root[data-mode="dark"] {
+  --color-good: #7cbb84;
+  --color-good-bg: #1c2b1f;
+  --color-warn: #dcae5c;
+  --color-warn-bg: #332818;
+  --color-crit: #e18b80;
+  --color-crit-bg: #33201e;
+  --color-info: #7fc3e0;
+  --color-info-bg: #1a2a30;
+  --color-bg: #0e1512;
+  --color-surface: #141d19;
+  --color-surface-2: #1b2621;
+  --color-ink: #dfe8e2;
+  --color-ink-dim: #9fb0a6;
+  --color-ink-faint: #6c7d73;
+  --color-line: #26332c;
+  --color-line-strong: #37473e;
+  --color-accent: #6bc9b3;
+  --color-accent-ink: #8fdcc9;
+}
+
+:root[data-theme="bleu"][data-mode="dark"] {
+  --color-bg: #0f1419;
+  --color-surface: #151b22;
+  --color-surface-2: #1d242c;
+  --color-ink: #dfe6ee;
+  --color-ink-dim: #a0adba;
+  --color-ink-faint: #6d7a87;
+  --color-line: #27303a;
+  --color-line-strong: #384450;
+  --color-accent: #81b8fe;
+  --color-accent-ink: #a8cdfe;
+}
+
+:root[data-theme="violet"][data-mode="dark"] {
+  --color-bg: #131218;
+  --color-surface: #1b1921;
+  --color-surface-2: #24222b;
+  --color-ink: #e6e4ed;
+  --color-ink-dim: #aca8b9;
+  --color-ink-faint: #797686;
+  --color-line: #302d39;
+  --color-line-strong: #43404f;
+  --color-accent: #bba4fe;
+  --color-accent-ink: #cebffe;
+}
+
+:root[data-theme="rose"][data-mode="dark"] {
+  --color-bg: #181114;
+  --color-surface: #20181c;
+  --color-surface-2: #2a2024;
+  --color-ink: #ece2e6;
+  --color-ink-dim: #b8a5ad;
+  --color-ink-faint: #84727a;
+  --color-line: #382b31;
+  --color-line-strong: #4e3d44;
+  --color-accent: #fd8ab9;
+  --color-accent-ink: #feb0cd;
+}
+
+:root[data-theme="graphite"][data-mode="dark"] {
+  --color-bg: #111317;
+  --color-surface: #181b1f;
+  --color-surface-2: #202328;
+  --color-ink: #e2e5ea;
+  --color-ink-dim: #a6abb4;
+  --color-ink-faint: #737981;
+  --color-line: #2c3036;
+  --color-line-strong: #3e434b;
+  --color-accent: #b0b5bc;
+  --color-accent-ink: #c6cad1;
+}
+
+@media (prefers-color-scheme: dark) {
+
+  :root:not([data-mode="light"]) {
+    --color-good: #7cbb84;
+    --color-good-bg: #1c2b1f;
+    --color-warn: #dcae5c;
+    --color-warn-bg: #332818;
+    --color-crit: #e18b80;
+    --color-crit-bg: #33201e;
+    --color-info: #7fc3e0;
+    --color-info-bg: #1a2a30;
+    --color-bg: #0e1512;
+    --color-surface: #141d19;
+    --color-surface-2: #1b2621;
+    --color-ink: #dfe8e2;
+    --color-ink-dim: #9fb0a6;
+    --color-ink-faint: #6c7d73;
+    --color-line: #26332c;
+    --color-line-strong: #37473e;
+    --color-accent: #6bc9b3;
+    --color-accent-ink: #8fdcc9;
+  }
+
+  :root[data-theme="bleu"]:not([data-mode="light"]) {
+    --color-bg: #0f1419;
+    --color-surface: #151b22;
+    --color-surface-2: #1d242c;
+    --color-ink: #dfe6ee;
+    --color-ink-dim: #a0adba;
+    --color-ink-faint: #6d7a87;
+    --color-line: #27303a;
+    --color-line-strong: #384450;
+    --color-accent: #81b8fe;
+    --color-accent-ink: #a8cdfe;
+  }
+
+  :root[data-theme="violet"]:not([data-mode="light"]) {
+    --color-bg: #131218;
+    --color-surface: #1b1921;
+    --color-surface-2: #24222b;
+    --color-ink: #e6e4ed;
+    --color-ink-dim: #aca8b9;
+    --color-ink-faint: #797686;
+    --color-line: #302d39;
+    --color-line-strong: #43404f;
+    --color-accent: #bba4fe;
+    --color-accent-ink: #cebffe;
+  }
+
+  :root[data-theme="rose"]:not([data-mode="light"]) {
+    --color-bg: #181114;
+    --color-surface: #20181c;
+    --color-surface-2: #2a2024;
+    --color-ink: #ece2e6;
+    --color-ink-dim: #b8a5ad;
+    --color-ink-faint: #84727a;
+    --color-line: #382b31;
+    --color-line-strong: #4e3d44;
+    --color-accent: #fd8ab9;
+    --color-accent-ink: #feb0cd;
+  }
+
+  :root[data-theme="graphite"]:not([data-mode="light"]) {
+    --color-bg: #111317;
+    --color-surface: #181b1f;
+    --color-surface-2: #202328;
+    --color-ink: #e2e5ea;
+    --color-ink-dim: #a6abb4;
+    --color-ink-faint: #737981;
+    --color-line: #2c3036;
+    --color-line-strong: #3e434b;
+    --color-accent: #b0b5bc;
+    --color-accent-ink: #c6cad1;
+  }
+
+}

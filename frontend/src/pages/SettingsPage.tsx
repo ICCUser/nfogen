@@ -8,6 +8,7 @@ import { KeyValueEditor } from "../components/ListEditor";
 import { useProfile } from "../useProfile";
 import Button from "../components/Button";
 import ConfirmButton from "../components/ConfirmButton";
+import AppearancePicker from "../components/AppearancePicker";
 
 export default function SettingsPage() {
   const [baseUrl, setBaseUrlState] = useState(getBaseUrl());
@@ -229,8 +230,13 @@ export default function SettingsPage() {
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="space-y-6">
-      <div className="max-w-md space-y-4">
-        <h1 className="font-display text-xl font-semibold text-ink">Réglages de connexion</h1>
+      <div className="max-w-md space-y-3">
+        <h1 className="font-display text-xl font-semibold text-ink">Apparence</h1>
+        <AppearancePicker />
+      </div>
+
+      <div className="max-w-md space-y-4 border-t border-line pt-4">
+        <h2 className="font-display text-lg font-semibold text-ink">Réglages de connexion</h2>
         <label className="block text-sm font-medium text-ink-dim">
           URL de base de l'API
           <input
