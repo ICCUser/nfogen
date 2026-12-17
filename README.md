@@ -661,7 +661,7 @@ tracker" jusqu'à "il est en seed" — accessible depuis la page
   dont le codec reste inconnu (analyse MediaInfo pas encore faite) est
   « Non vérifié ». Calcul à l'affichage, depuis les torrents gardés par le
   dernier scan et les analyses MediaInfo : corriger une règle ne demande
-  pas de rescan. Le tableau de bord compte les titres « À uploader » ;
+  pas de rescan. Le tableau de bord compte les titres prêts pour C411 ;
   l'aperçu d'upload avertit (sans bloquer) quand le slot est déjà mieux
   occupé. Slots et ordres de priorité dans la section `video.slots` du
   `rules.json` du profil.
@@ -707,7 +707,13 @@ requise), ou par variables d'environnement en lecture seule sinon (voir [`.env.e
 l'état des services (Radarr, Sonarr, qBittorrent, C411, TMDB), les chiffres
 des 7 derniers jours, les envois par jour sur 14 jours, l'espace du dossier
 de staging et les dernières erreurs. Les services sont vérifiés au plus une
-fois par minute ; C411 n'est jamais interrogé par cette page.
+fois par minute ; C411 n'est jamais interrogé par cette page. La section
+« Prêts pour C411 » compte, pour les films et pour les séries, les titres
+en slot libre, qui battent l'occupant ou qui coexistent, conformes ou non
+(API `GET /gapscan/library/upload-ready`). Chaque nombre ouvre la
+Bibliothèque déjà filtrée : il ne reste qu'à préparer les uploads. Les
+filtres type, statut (dont « Uploadables », les trois verdicts ensemble)
+et conformité figurent dans l'adresse de la Bibliothèque.
 
 **Tâches et cadence tracker (2.3.0)** — la page **Tâches** (`/taches`,
 compteur dans la barre latérale ; API `GET /tasks` et

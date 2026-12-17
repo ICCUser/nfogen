@@ -312,6 +312,17 @@ export type MediainfoState = "analyzed" | "pending" | "stale" | "error";
 
 export type ConformityState = "conforme" | "non_conforme" | "partiel" | "inconnu";
 
+/** Verdicts de slot qui permettent un upload (filtre "upload_ready"). */
+export type UploadReadyVerdict = "slot_free" | "beats_occupant" | "coexist";
+
+/** GET /gapscan/library/upload-ready : titres uploadables cote slot, par
+ * type, verdict et conformite (memes calculs que les filtres de la
+ * Bibliotheque). */
+export type UploadReadyCounts = Record<
+  "movie" | "series",
+  Record<UploadReadyVerdict, Record<ConformityState, number>>
+>;
+
 /** GET /gapscan/mediainfo/status : analyse MediaInfo de fond. */
 export interface MediainfoScanStatus {
   state: "idle" | "running" | "paused";

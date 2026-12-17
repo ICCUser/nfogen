@@ -23,6 +23,7 @@ import type {
   SendToTrackerResult,
   TasksResponse,
   DashboardResponse,
+  UploadReadyCounts,
   TemplatesDocument,
   UploadPrepFile,
   UploadPreviewJob,
@@ -442,7 +443,7 @@ export function libraryResults(
     mediaType?: "movie" | "series";
     genre?: string;
     trackerGenre?: "anime" | "documentaire";
-    status?: LibraryStatus | "not_verified";
+    status?: LibraryStatus | "not_verified" | "upload_ready";
     addedSinceDays?: number;
     processed?: boolean;
     mediainfo?: MediainfoState;
@@ -754,6 +755,12 @@ export function sendToTracker(params: {
 export function getTasks(recent?: number): Promise<TasksResponse> {
   const query = recent === undefined ? "" : `?recent=${encodeURIComponent(String(recent))}`;
   return request<TasksResponse>(`/tasks${query}`);
+}
+
+/** Titres uploadables cote slot, par type, verdict et conformite. */
+export function getUploadReady(profile?: string): Promise<UploadReadyCounts> {
+  const query = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+  return request<UploadReadyCounts>(`/gapscan/library/upload-ready${query}`);
 }
 
 /** Tableau de bord d'administration (services, stats, stockage, erreurs). */

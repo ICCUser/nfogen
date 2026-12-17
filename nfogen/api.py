@@ -1356,7 +1356,8 @@ def gapscan_library_endpoint(
     dernier scan connu ("anime"/"documentaire", voir gapscan.genre_of) --
     DISTINCT de `genre`, les deux classifications restent independantes.
     `status` : statut du dernier scan connu (une valeur de GapStatus, ou
-    "not_verified" pour les items jamais scannes). `added_since_days` : ne
+    "not_verified" pour les items jamais scannes, ou "upload_ready" pour
+    slot libre, bat l'occupant et coexiste ensemble). `added_since_days` : ne
     garde que les items ajoutes il y a moins de N jours (ignore les items
     sans added_at connu). `processed` : filtre sur already_processed.
     `mediainfo` : etat de l'analyse MediaInfo de l'item (voir
@@ -1427,6 +1428,8 @@ def gapscan_library_endpoint(
     if status is not None:
         if status == "not_verified":
             items = [i for i in items if i.status is None]
+        elif status == "upload_ready":
+            items = [i for i in items if i.status in _UPLOAD_READY_VERDICTS]
         else:
             items = [i for i in items if i.status == status]
     if added_since_days is not None:
@@ -1485,6 +1488,35 @@ def _apply_slots(items: list[Any], results: list[Any], profile: str) -> list[Any
             slot_reason=verdict.reason or None, slot_estimated=verdict.estimated,
         ))
     return out
+
+
+_UPLOAD_READY_VERDICTS = ("slot_free", "beats_occupant", "coexist")
+_UPLOAD_READY_CONFORMITY = ("conforme", "non_conforme", "partiel", "inconnu")
+
+
+@app.get("/gapscan/library/upload-ready", dependencies=[Depends(require_token)])
+def gapscan_library_upload_ready(profile: str = Query("c411")) -> dict[str, Any]:
+    """Titres uploadables cote slot (slot libre, bat l'occupant, coexiste),
+    comptes par type, verdict et conformite : memes calculs que les filtres
+    `status`/`conformity` de /gapscan/library, pour qu'un chiffre du tableau
+    de bord ouvre exactement la liste correspondante. Sans fichier connu, la
+    conformite compte comme "inconnu". Lit le cache de la Bibliotheque (aucun
+    appel Radarr/Sonarr ni tracker) : tout a zero s'il n'existe pas encore."""
+    _require_gapscan_available()
+    counts = {
+        media: {v: dict.fromkeys(_UPLOAD_READY_CONFORMITY, 0) for v in _UPLOAD_READY_VERDICTS}
+        for media in ("movie", "series")
+    }
+    cached = library_inventory_store.load()
+    if cached is None:
+        return counts
+    scan_results = gapscan_runner.results()
+    items = gapscan_library.apply_scan_results(cached[0], scan_results, profile)
+    items = _apply_slots(items, scan_results, profile)
+    items = [i for i in items if i.media_type in counts and i.status in _UPLOAD_READY_VERDICTS]
+    for item in _apply_conformity(items, profile):
+        counts[item.media_type][item.status][item.conformity_state or "inconnu"] += 1
+    return counts
 
 
 def _apply_mediainfo_state(items: list[Any]) -> list[Any]:

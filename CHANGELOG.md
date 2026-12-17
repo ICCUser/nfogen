@@ -9,6 +9,15 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Ajouté
+
+- Tableau de bord : section « Prêts pour C411 », films et séries, avec
+  les titres en slot libre, qui battent l'occupant ou qui coexistent,
+  conformes ou non. Chaque nombre ouvre la Bibliothèque filtrée sur ces
+  titres. Elle remplace la carte « À uploader ».
+- Bibliothèque : statut « Uploadables » (les trois verdicts ensemble), et
+  filtres type, statut et conformité repris dans l'adresse de la page.
+
 ## [3.1.0] - 2026-12-18
 
 ### Ajouté
