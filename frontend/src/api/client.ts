@@ -23,6 +23,7 @@ import type {
   SendToTrackerResult,
   TasksResponse,
   DashboardResponse,
+  UploadReadyCounts,
   TemplatesDocument,
   UploadPrepFile,
   UploadPreviewJob,
@@ -44,7 +45,11 @@ async function safeFetch(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-async function request<T>(
+/** Evenement emis sur toute reponse 401 : l'application bascule alors sur
+ * l'ecran de connexion (session expiree ou revoquee). */
+export const UNAUTHORIZED_EVENT = "nfogen:unauthorized";
+
+export async function request<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
@@ -65,6 +70,7 @@ async function request<T>(
     } catch {
       // pas de corps JSON (ex. erreur reseau côté proxy) : on garde statusText
     }
+    if (resp.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     throw new ApiError(resp.status, detail);
   }
   if (resp.status === 204) return undefined as T;
@@ -129,8 +135,31 @@ export function importManagedProfile(name: string, file: File): Promise<void> {
 // Comptes administrateurs nommes (NFOGEN_ACCOUNTS_FILE), alternative au
 // token partage -- meme role unique, juste un acces individuel revocable.
 // --------------------------------------------------------------------------- //
-export function listAccounts(): Promise<string[]> {
-  return request<string[]>("/accounts");
+export interface AccountInfo {
+  username: string;
+  totpEnabled: boolean;
+}
+
+export async function listAccounts(): Promise<AccountInfo[]> {
+  const rows = await request<{ username: string; totp_enabled: boolean }[]>("/accounts");
+  return rows.map((r) => ({ username: r.username, totpEnabled: r.totp_enabled }));
+}
+
+/** Reinitialise le TOTP d'un compte (exige le code TOTP de l'appelant). */
+export function resetTotp(username: string, code: string): Promise<void> {
+  return request(`/accounts/${encodeURIComponent(username)}/reset-totp`, {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
+/** Regenere les codes de secours du compte connecte (exige un code TOTP). */
+export async function regenerateRecoveryCodes(code: string): Promise<string[]> {
+  const body = await request<{ recovery_codes: string[] }>("/account/recovery-codes", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+  return body.recovery_codes;
 }
 
 export function createAccount(username: string, password: string): Promise<void> {
@@ -356,7 +385,7 @@ export function libraryResults(
     mediaType?: "movie" | "series";
     genre?: string;
     trackerGenre?: "anime" | "documentaire";
-    status?: LibraryStatus | "not_verified";
+    status?: LibraryStatus | "not_verified" | "upload_ready";
     addedSinceDays?: number;
     processed?: boolean;
     mediainfo?: MediainfoState;
@@ -668,6 +697,12 @@ export function sendToTracker(params: {
 export function getTasks(recent?: number): Promise<TasksResponse> {
   const query = recent === undefined ? "" : `?recent=${encodeURIComponent(String(recent))}`;
   return request<TasksResponse>(`/tasks${query}`);
+}
+
+/** Titres uploadables cote slot, par type, verdict et conformite. */
+export function getUploadReady(profile?: string): Promise<UploadReadyCounts> {
+  const query = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+  return request<UploadReadyCounts>(`/gapscan/library/upload-ready${query}`);
 }
 
 /** Tableau de bord d'administration (services, stats, stockage, erreurs). */

@@ -1,12 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getAuthStatus, getBaseUrl, login, logout, setBaseUrl } from "./settings";
+import { UNAUTHORIZED_EVENT, listAccounts, regenerateRecoveryCodes, resetTotp } from "./client";
+import {
+  getAuthStatus,
+  getBaseUrl,
+  loginPassword,
+  loginTotp,
+  logout,
+  setBaseUrl,
+  totpConfirm,
+  totpSetup,
+} from "./settings";
+import { ApiError } from "./types";
 
-function fakeResponse(body: unknown, init: { ok?: boolean } = {}): Response {
-  return {
-    ok: init.ok ?? true,
-    json: async () => body,
-  } as Response;
+function fakeResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
+  const ok = init.ok ?? true;
+  return new Response(JSON.stringify(body), {
+    status: init.status ?? (ok ? 200 : 400),
+    headers: { "content-type": "application/json" },
+  });
 }
 
 describe("getBaseUrl / setBaseUrl", () => {
@@ -65,7 +77,7 @@ describe("getAuthStatus", () => {
       fakeResponse({
         auth_required: true,
         authenticated: false,
-        token_login_enabled: true,
+        username: "alice",
         accounts_login_enabled: false,
         accounts_bootstrap_available: true,
       }),
@@ -76,7 +88,7 @@ describe("getAuthStatus", () => {
     expect(status).toEqual({
       authRequired: true,
       authenticated: false,
-      tokenLoginEnabled: true,
+      username: "alice",
       accountsLoginEnabled: false,
       accountsBootstrapAvailable: true,
     });
@@ -84,44 +96,99 @@ describe("getAuthStatus", () => {
   });
 });
 
-describe("login", () => {
+describe("login flow", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.stubGlobal("fetch", vi.fn());
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("posts credentials with credentials: include, no error on success", async () => {
-    vi.mocked(fetch).mockResolvedValue(fakeResponse({ status: "ok" }));
+  it("loginPassword posts credentials and returns step + challenge", async () => {
+    vi.mocked(fetch).mockResolvedValue(fakeResponse({ step: "totp", challenge: "chal" }));
 
-    await login({ token: "secret" });
+    const out = await loginPassword("alice", "pw");
 
+    expect(out).toEqual({ step: "totp", challenge: "chal" });
     expect(fetch).toHaveBeenCalledWith(
       "/api/login",
       expect.objectContaining({
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: "secret" }),
+        body: JSON.stringify({ username: "alice", password: "pw" }),
       }),
     );
   });
 
-  it("throws the server detail message on failure", async () => {
-    vi.mocked(fetch).mockResolvedValue(fakeResponse({ detail: "Token API invalide." }, { ok: false }));
+  it("raises ApiError with status and detail on 401", async () => {
+    vi.mocked(fetch).mockResolvedValue(fakeResponse({ detail: "Code invalide." }, { ok: false, status: 401 }));
 
-    await expect(login({ token: "wrong" })).rejects.toThrow("Token API invalide.");
+    const err = await loginTotp("chal", "000000").catch((e) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(401);
+    expect(err.message).toBe("Code invalide.");
   });
 
-  it("falls back to a generic message when the error body isn't JSON", async () => {
-    vi.mocked(fetch).mockResolvedValue({
-      ok: false,
-      json: async () => {
-        throw new Error("not json");
-      },
-    } as unknown as Response);
+  it("loginTotp posts challenge and code", async () => {
+    vi.mocked(fetch).mockResolvedValue(fakeResponse({ status: "ok" }));
+    await loginTotp("chal", "123456");
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/login/totp",
+      expect.objectContaining({ body: JSON.stringify({ challenge: "chal", code: "123456" }) }),
+    );
+  });
 
-    await expect(login({ username: "x", password: "y" })).rejects.toThrow("Connexion refusee.");
+  it("totpSetup maps snake_case to camelCase", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      fakeResponse({ secret: "S", otpauth_uri: "otpauth://x", qr_data_uri: "data:image/png;base64,AA" }),
+    );
+    expect(await totpSetup("chal")).toEqual({
+      secret: "S",
+      otpauthUri: "otpauth://x",
+      qrDataUri: "data:image/png;base64,AA",
+    });
+  });
+
+  it("totpConfirm returns the recovery codes", async () => {
+    vi.mocked(fetch).mockResolvedValue(fakeResponse({ recovery_codes: ["a", "b"] }));
+    expect(await totpConfirm("chal", "123456")).toEqual(["a", "b"]);
+  });
+});
+
+describe("account helpers and unauthorized event", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("listAccounts maps totp_enabled", async () => {
+    vi.mocked(fetch).mockResolvedValue(fakeResponse([{ username: "a", totp_enabled: true }]));
+    expect(await listAccounts()).toEqual([{ username: "a", totpEnabled: true }]);
+  });
+
+  it("resetTotp and regenerateRecoveryCodes call the right endpoints", async () => {
+    vi.mocked(fetch).mockImplementation(async () => fakeResponse({ recovery_codes: ["x"] }));
+    await resetTotp("bob", "123456");
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/accounts/bob/reset-totp");
+    expect(await regenerateRecoveryCodes("123456")).toEqual(["x"]);
+    expect(vi.mocked(fetch).mock.calls[1][0]).toBe("/api/account/recovery-codes");
+  });
+
+  it("emits nfogen:unauthorized on 401 but not on 403", async () => {
+    const handler = vi.fn();
+    window.addEventListener(UNAUTHORIZED_EVENT, handler);
+    try {
+      vi.mocked(fetch).mockResolvedValue(fakeResponse({ detail: "x" }, { ok: false, status: 403 }));
+      await listAccounts().catch(() => undefined);
+      expect(handler).not.toHaveBeenCalled();
+
+      vi.mocked(fetch).mockResolvedValue(fakeResponse({ detail: "x" }, { ok: false, status: 401 }));
+      await listAccounts().catch(() => undefined);
+      expect(handler).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(UNAUTHORIZED_EVENT, handler);
+    }
   });
 });
 

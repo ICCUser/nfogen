@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createAccount, deleteAccount, gapscanConfig, gapscanConfigWrite, listAccounts } from "../api/client";
-import { getAuthStatus, getBaseUrl, login, logout, setBaseUrl } from "../api/settings";
+import { getAuthStatus, getBaseUrl, logout, setBaseUrl } from "../api/settings";
 import { ApiError } from "../api/types";
 import type { GapscanConfig, GapscanConfigWrite } from "../api/types";
 import { KeyValueEditor } from "../components/ListEditor";
@@ -96,16 +96,10 @@ export default function SettingsPage() {
     }
   }
 
-  const [tokenLoginEnabled, setTokenLoginEnabled] = useState(false);
   const [accountsLoginEnabled, setAccountsLoginEnabled] = useState(false);
-  const [accountsBootstrapAvailable, setAccountsBootstrapAvailable] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [authenticated, setAuthenticated] = useState(true);
 
-  const [token, setToken] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [accountNames, setAccountNames] = useState<string[] | null>(null);
@@ -118,9 +112,7 @@ export default function SettingsPage() {
       .then((status) => {
         setAuthRequired(status.authRequired);
         setAuthenticated(status.authenticated);
-        setTokenLoginEnabled(status.tokenLoginEnabled);
         setAccountsLoginEnabled(status.accountsLoginEnabled);
-        setAccountsBootstrapAvailable(status.accountsBootstrapAvailable);
       })
       .catch(() => {
         // API injoignable : ne bloque pas l'affichage de la page, le reste
@@ -131,7 +123,7 @@ export default function SettingsPage() {
   function refreshAccounts() {
     setAccountsError(null);
     listAccounts()
-      .then(setAccountNames)
+      .then((accounts) => setAccountNames(accounts.map((a) => a.username)))
       .catch((e) => {
         setAccountNames(null);
         setAccountsError(e instanceof ApiError ? e.message : "Comptes indisponibles.");
@@ -147,50 +139,6 @@ export default function SettingsPage() {
     setBaseUrl(baseUrl.trim());
     setBaseUrlSaved(true);
     refreshAuthStatus();
-  }
-
-  async function handleTokenLogin() {
-    setBusy(true);
-    setError(null);
-    try {
-      await login({ token: token.trim() });
-      setToken("");
-      refreshAuthStatus();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Erreur de connexion.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleAccountLogin() {
-    setBusy(true);
-    setError(null);
-    try {
-      await login({ username: username.trim(), password });
-      setPassword("");
-      refreshAuthStatus();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Erreur de connexion.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleBootstrap() {
-    setBusy(true);
-    setError(null);
-    try {
-      await createAccount(newAccountUsername.trim(), newAccountPassword);
-      await login({ username: newAccountUsername.trim(), password: newAccountPassword });
-      setNewAccountUsername("");
-      setNewAccountPassword("");
-      refreshAuthStatus();
-    } catch (e) {
-      setError(e instanceof ApiError || e instanceof Error ? e.message : "Erreur inattendue.");
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function handleAddAccount() {
@@ -285,95 +233,6 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {!authenticated && accountsBootstrapAvailable && (
-          <div role="status" className="space-y-2 rounded-md border border-warn bg-warn-bg p-3">
-            <p className="text-sm text-warn">
-              Aucun compte administrateur n'existe encore : créez le premier (vous serez
-              automatiquement connecté).
-            </p>
-            <label className="block text-sm font-medium text-ink-dim">
-              Identifiant
-              <input
-                className="mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink"
-                value={newAccountUsername}
-                onChange={(e) => setNewAccountUsername(e.target.value)}
-              />
-            </label>
-            <label className="block text-sm font-medium text-ink-dim">
-              Mot de passe
-              <input
-                className="mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink"
-                type="password"
-                value={newAccountPassword}
-                onChange={(e) => setNewAccountPassword(e.target.value)}
-              />
-            </label>
-            <Button
-              variant="primary"
-              disabled={busy || !newAccountUsername.trim() || !newAccountPassword}
-              onClick={handleBootstrap}
-            >
-              Créer ce compte et se connecter
-            </Button>
-          </div>
-        )}
-
-        {!authenticated && !accountsBootstrapAvailable && accountsLoginEnabled && (
-          <div className="space-y-2">
-            <label className="block text-sm font-medium text-ink-dim">
-              Identifiant
-              <input
-                className="mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </label>
-            <label className="block text-sm font-medium text-ink-dim">
-              Mot de passe
-              <input
-                className="mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleAccountLogin()}
-              />
-            </label>
-            <Button
-              variant="primary"
-              disabled={busy || !username.trim() || !password}
-              onClick={handleAccountLogin}
-            >
-              Se connecter
-            </Button>
-          </div>
-        )}
-
-        {!authenticated && !accountsBootstrapAvailable && tokenLoginEnabled && (
-          <div className="space-y-2">
-            {accountsLoginEnabled && (
-              <p className="text-sm text-ink-faint">Ou avec le token API partagé :</p>
-            )}
-            <label className="block text-sm font-medium text-ink-dim">
-              Token API
-              <input
-                className="mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink font-mono"
-                type="password"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleTokenLogin()}
-              />
-            </label>
-            <Button
-              variant="primary"
-              disabled={busy || !token.trim()}
-              onClick={handleTokenLogin}
-            >
-              Se connecter
-            </Button>
-          </div>
-        )}
-
-        {error && <p className="text-sm text-crit">{error}</p>}
       </div>
       </div>
 
