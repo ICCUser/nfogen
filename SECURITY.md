@@ -38,10 +38,18 @@ Ne pas ouvrir d'issue publique. Signaler en prive :
 nfogen est concu pour plusieurs administrateurs d'un meme tracker (un seul
 role "admin"). Composants sensibles :
 
-- **Authentification** : token API partage (`NFOGEN_API_TOKEN`) et/ou comptes
-  nommes (`NFOGEN_ACCOUNTS_FILE`), sessions en cookie `httpOnly` (jamais en
+- **Authentification** : connexion web par compte nomme
+  (`NFOGEN_ACCOUNTS_FILE`) avec TOTP obligatoire (codes de secours a usage
+  unique, stockes hashes), sessions en cookie `httpOnly` (jamais en
   `localStorage`), mots de passe en PBKDF2-HMAC-SHA256 comparees en temps
-  constant, throttle anti-bruteforce par compte (5 essais / 30 s).
+  constant. Throttle anti-bruteforce par compte : 5 echecs -> 30 s, compte
+  commun aux etapes mot de passe et TOTP. Le token API partage
+  (`NFOGEN_API_TOKEN`) est reserve aux appels automatiques : il ne permet
+  ni la connexion web ni la gestion des comptes (`/accounts*` = sessions
+  seulement). Perte du telephone et des codes : `nfogen accounts
+  reset-totp <identifiant>` sur le serveur ; les sessions deja ouvertes
+  ne sont pas revoquees par la CLI (redemarrer nfogen). Passkeys non
+  disponibles en HTTP sur IP (prevues avec HTTPS et un nom).
 - **Generation ouverte par defaut** : `/generate`, `/generate/json` et
   `/propose-name` ne sont proteges que si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1`
   est defini. Activez-le sur une instance exposee publiquement.

@@ -1,6 +1,14 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
-import { createAccount, deleteAccount, gapscanConfig, gapscanConfigWrite, listAccounts } from "../api/client";
+import {
+  createAccount,
+  deleteAccount,
+  gapscanConfig,
+  gapscanConfigWrite,
+  listAccounts,
+  regenerateRecoveryCodes,
+  resetTotp,
+} from "../api/client";
 import { getAuthStatus, getBaseUrl, logout, setBaseUrl } from "../api/settings";
 import { ApiError } from "../api/types";
 import type { GapscanConfig, GapscanConfigWrite } from "../api/types";
@@ -9,6 +17,7 @@ import { useProfile } from "../useProfile";
 import Button from "../components/Button";
 import ConfirmButton from "../components/ConfirmButton";
 import AppearancePicker from "../components/AppearancePicker";
+import RecoveryCodes from "../components/RecoveryCodes";
 
 export default function SettingsPage() {
   const [baseUrl, setBaseUrlState] = useState(getBaseUrl());
@@ -102,7 +111,14 @@ export default function SettingsPage() {
 
   const [busy, setBusy] = useState(false);
 
-  const [accountNames, setAccountNames] = useState<string[] | null>(null);
+  const [currentUser, setCurrentUser] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<{ username: string; totpEnabled: boolean }[] | null>(null);
+  // Action sensible en attente d'un code de verification TOTP frais.
+  const [pending, setPending] = useState<{ kind: "reset"; username: string } | { kind: "regen" } | null>(null);
+  const [verifyCode, setVerifyCode] = useState("");
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [regeneratedCodes, setRegeneratedCodes] = useState<string[] | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [newAccountUsername, setNewAccountUsername] = useState("");
   const [newAccountPassword, setNewAccountPassword] = useState("");
@@ -113,6 +129,7 @@ export default function SettingsPage() {
         setAuthRequired(status.authRequired);
         setAuthenticated(status.authenticated);
         setAccountsLoginEnabled(status.accountsLoginEnabled);
+        setCurrentUser(status.username);
       })
       .catch(() => {
         // API injoignable : ne bloque pas l'affichage de la page, le reste
@@ -123,9 +140,9 @@ export default function SettingsPage() {
   function refreshAccounts() {
     setAccountsError(null);
     listAccounts()
-      .then((accounts) => setAccountNames(accounts.map((a) => a.username)))
+      .then((list) => setAccounts(list))
       .catch((e) => {
-        setAccountNames(null);
+        setAccounts(null);
         setAccountsError(e instanceof ApiError ? e.message : "Comptes indisponibles.");
       });
   }
@@ -162,6 +179,33 @@ export default function SettingsPage() {
       refreshAccounts();
     } catch (e) {
       setAccountsError(e instanceof ApiError ? e.message : "Erreur inattendue.");
+    }
+  }
+
+  function openPending(action: NonNullable<typeof pending>) {
+    setPending(action);
+    setVerifyCode("");
+    setVerifyError(null);
+    setRegeneratedCodes(null);
+  }
+
+  async function handleVerified() {
+    if (!pending) return;
+    setVerifyBusy(true);
+    setVerifyError(null);
+    try {
+      if (pending.kind === "reset") {
+        await resetTotp(pending.username, verifyCode.trim());
+        setPending(null);
+        refreshAccounts();
+      } else {
+        setRegeneratedCodes(await regenerateRecoveryCodes(verifyCode.trim()));
+        setPending(null);
+      }
+    } catch (e) {
+      setVerifyError(e instanceof ApiError ? e.message : "Erreur inattendue.");
+    } finally {
+      setVerifyBusy(false);
     }
   }
 
@@ -247,23 +291,90 @@ export default function SettingsPage() {
 
           {accountsError && <p className="text-sm text-crit">{accountsError}</p>}
 
-          {accountNames && (
+          {accounts && (
             <ul className="divide-y divide-line rounded-md border border-line bg-surface">
-              {accountNames.map((name) => (
-                <li key={name} className="flex items-center justify-between px-3 py-2 text-sm">
-                  <span className="font-mono text-ink">{name}</span>
-                  <ConfirmButton
-                    variant="link-danger"
-                    size="sm"
-                    question={`Supprimer « ${name} » ? Ses sessions actives sont révoquées immédiatement.`}
-                    confirmLabel="Oui, supprimer"
-                    onConfirm={() => handleDeleteAccount(name)}
-                  >
-                    Supprimer
-                  </ConfirmButton>
+              {accounts.map(({ username: name, totpEnabled }) => (
+                <li key={name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                  <span className="flex items-center gap-2">
+                    <span className="font-mono text-ink">{name}</span>
+                    {name === currentUser && <span className="text-xs text-ink-faint">(vous)</span>}
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-xs ${totpEnabled ? "bg-good-bg text-good" : "bg-warn-bg text-warn"}`}
+                    >
+                      {totpEnabled ? "TOTP actif" : "TOTP à activer"}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-3">
+                    <Button
+                      variant="link"
+                      size="sm"
+                      aria-label={`Réinitialiser le TOTP de ${name}`}
+                      onClick={() => openPending({ kind: "reset", username: name })}
+                    >
+                      Réinitialiser le TOTP
+                    </Button>
+                    <ConfirmButton
+                      variant="link-danger"
+                      size="sm"
+                      question={`Supprimer « ${name} » ? Ses sessions actives sont révoquées immédiatement.`}
+                      confirmLabel="Oui, supprimer"
+                      onConfirm={() => handleDeleteAccount(name)}
+                    >
+                      Supprimer
+                    </ConfirmButton>
+                  </span>
                 </li>
               ))}
             </ul>
+          )}
+
+          {currentUser && (
+            <Button variant="secondary" size="sm" onClick={() => openPending({ kind: "regen" })}>
+              Régénérer mes codes de secours
+            </Button>
+          )}
+
+          {pending && (
+            <div className="space-y-2 rounded-md border border-line bg-surface-2 p-3">
+              <p className="text-sm text-ink-dim">
+                {pending.kind === "reset"
+                  ? `Le compte « ${pending.username} » devra réenrôler son application d'authentification et recevra de nouveaux codes de secours.`
+                  : "Les codes de secours actuels seront remplacés par de nouveaux."}
+              </p>
+              {pending.kind === "reset" && pending.username === currentUser && (
+                <p className="text-sm text-warn">
+                  Vous serez déconnecté immédiatement et devrez vous reconnecter.
+                </p>
+              )}
+              <label className="block text-sm font-medium text-ink-dim">
+                Code de vérification
+                <input
+                  className="mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2 font-mono text-sm text-ink"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={verifyCode}
+                  onChange={(e) => setVerifyCode(e.target.value)}
+                />
+              </label>
+              <p className="text-xs text-ink-faint">Code à 6 chiffres de votre application d'authentification.</p>
+              {verifyError && <p role="alert" className="text-sm text-crit">{verifyError}</p>}
+              <div className="flex gap-2">
+                <Button variant="primary" size="sm" disabled={verifyBusy || !verifyCode.trim()} onClick={handleVerified}>
+                  Confirmer
+                </Button>
+                <Button size="sm" onClick={() => setPending(null)}>Annuler</Button>
+              </div>
+            </div>
+          )}
+
+          {regeneratedCodes && (
+            <div className="space-y-2">
+              <p className="rounded-md bg-warn-bg px-2.5 py-2 text-[13px] text-warn">
+                Affichés une seule fois. Chacun ne sert qu'une fois, si vous perdez votre téléphone.
+              </p>
+              <RecoveryCodes codes={regeneratedCodes} />
+              <Button size="sm" onClick={() => setRegeneratedCodes(null)}>Fermer</Button>
+            </div>
           )}
 
           <div className="flex items-end gap-2">

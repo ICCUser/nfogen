@@ -9,6 +9,31 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Ajouté
+
+- Connexion web par compte nommé avec TOTP obligatoire : identifiant et mot
+  de passe, puis code de l'application d'authentification ; enrôlement
+  forcé au premier passage avec 8 codes de secours. Réglages : état TOTP
+  par compte, réinitialisation du TOTP d'un compte et régénération de ses
+  codes de secours (code TOTP frais demandé). CLI serveur :
+  `nfogen accounts create <identifiant>` et
+  `nfogen accounts reset-totp <identifiant>` (ne révoque pas les sessions
+  ouvertes : redémarrer nfogen).
+
+### Rupture
+
+- Plus de connexion web par token : `NFOGEN_API_TOKEN` ne sert plus qu'aux
+  appels automatiques (`Authorization: Bearer`). Pour une instance qui se
+  connectait par token, créer d'abord un compte avec
+  `nfogen accounts create <identifiant>`.
+- `/accounts*` n'accepte plus que les sessions de compte (plus le token).
+- `GET /accounts` renvoie des objets `{username, totp_enabled}` au lieu de
+  chaînes.
+- `GET /auth/status` n'a plus `token_login_enabled` et ajoute `username`.
+- Anti-bruteforce : 5 échecs -> 30 s, compté par compte sur les étapes mot
+  de passe et TOTP ; un mot de passe correct seul ne remet pas le compteur
+  à zéro.
+
 ### Modifié
 
 - L'analyse MediaInfo de fond ne relit plus un fichier en entier quand

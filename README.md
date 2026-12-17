@@ -323,11 +323,14 @@ uvicorn nfogen.api:app --host 0.0.0.0 --port 8000
 | `GET /health` | non | sonde de supervision |
 | `GET /profiles` | non | liste profils/catégories |
 | `GET /auth/status` | non | état d'authentification |
-| `POST /login` | non | `{"token"}` ou `{"username","password"}` -> cookie de session httpOnly |
+| `POST /login` | non | `{"username","password"}` -> étape TOTP (jamais de token) |
+| `POST /login/totp`, `/login/totp/setup`, `/login/totp/confirm` | non (défi de connexion) | code TOTP ou de secours, enrôlement -> cookie de session httpOnly |
 | `POST /logout` | non | efface le cookie de session |
-| `GET /accounts` | oui | identifiants des comptes nommés |
-| `POST /accounts` | non seulement en amorçage, sinon oui | crée un compte admin |
-| `DELETE /accounts/{username}` | oui | supprime un compte (refusé pour le dernier) |
+| `GET /accounts` | session | liste `{username, totp_enabled}` |
+| `POST /accounts` | non seulement en amorçage, sinon session | crée un compte |
+| `DELETE /accounts/{username}` | session | supprime un compte (refusé pour le dernier) |
+| `POST /accounts/{username}/reset-totp` | session + code TOTP frais | réinitialise le TOTP d'un compte |
+| `POST /account/recovery-codes` | session + code TOTP frais | régénère ses codes de secours |
 | `POST /generate` | si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1` | multipart -> NFO |
 | `POST /generate/json` | si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1` | JSON -> NFO |
 | `POST /propose-name` | si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1` | noms de fichiers -> `release_name` |
@@ -338,32 +341,54 @@ uvicorn nfogen.api:app --host 0.0.0.0 --port 8000
 | `GET /profiles/store/{name}/export` | oui | `.zip` du profil |
 | `POST /profiles/store/{name}/import` | oui | dépose un `.zip` |
 
-**"oui"** = `NFOGEN_API_TOKEN` (`Authorization: Bearer <token>`) ou compte
-nommé valide (`NFOGEN_ACCOUNTS_FILE`, `POST /login` -> cookie de session).
+**"oui"** = `NFOGEN_API_TOKEN` (`Authorization: Bearer <token>`) ou session
+d'un compte nommé (`NFOGEN_ACCOUNTS_FILE`, cookie obtenu après mot de passe
+et code TOTP). **"session"** = session web d'un compte uniquement : le token
+n'ouvre pas `/accounts*`. `GET /auth/status` ne renvoie plus
+`token_login_enabled` et ajoute `username`.
 
 Le profil C411 ajoute des dizaines d'endpoints `/gapscan/*` (protégés
 comme `/profiles/store*`) pour tout le pipeline décrit plus bas —
 Bibliothèque, scan, préparation d'upload, seed. Non listés ici (trop
 nombreux) : voir [GAPSCAN.md](GAPSCAN.md) et [AUTOMATION.md](AUTOMATION.md).
 
-### Comptes administrateurs nommés (alternative au token unique)
+### Connexion web : comptes nommés + TOTP obligatoire
 
-Définir `NFOGEN_ACCOUNTS_FILE` pour distinguer/révoquer un accès individuel
-sans changer le secret partagé. Un seul rôle : mêmes droits que le token.
+La connexion à l'interface web se fait **uniquement** avec un compte nommé
+(`NFOGEN_ACCOUNTS_FILE`) : identifiant, mot de passe, puis code TOTP
+(application d'authentification). Au premier passage, l'enrôlement TOTP est
+obligatoire et affiche 8 codes de secours à usage unique. Le token API
+(`NFOGEN_API_TOKEN`) ne sert plus qu'aux **appels automatiques**
+(`Authorization: Bearer`) : il ne permet plus de se connecter à l'interface
+web ni de gérer les comptes (`/accounts*` n'accepte que les sessions).
 
-- Le tout premier compte peut être créé sans authentification, uniquement si
-  rien ne protège encore l'instance. À faire avant d'exposer l'instance.
-- Créer/supprimer un compte exige ensuite d'être authentifié.
+- Premier compte, avec ou sans `NFOGEN_API_TOKEN` : sur le serveur,
+  `nfogen accounts create <identifiant>` (mot de passe demandé deux fois).
+  Sans token défini, l'écran de connexion propose aussi l'amorçage, tant que
+  rien ne protège l'instance : à faire avant d'exposer l'instance.
+- Réglages → Comptes administrateurs : créer/supprimer des comptes, voir
+  l'état TOTP, réinitialiser le TOTP d'un compte et régénérer ses propres
+  codes de secours (code TOTP frais demandé). Réinitialiser son propre TOTP
+  déconnecte la session en cours.
 - Supprimer un compte révoque immédiatement ses sessions actives.
-- Anti-bruteforce : verrouillage 30s après 5 échecs consécutifs par compte.
+- Anti-bruteforce : 5 échecs consécutifs verrouillent le compte 30 s. Le
+  décompte est par compte, partagé entre l'étape mot de passe et l'étape
+  TOTP ; un mot de passe correct seul ne le remet pas à zéro.
+- **Téléphone et codes de secours perdus** : sur le serveur,
+  `nfogen accounts reset-totp <identifiant>`, puis reconnexion et nouvel
+  enrôlement. La commande ne révoque **pas** les sessions web déjà ouvertes
+  (elles vivent dans la mémoire du serveur) : redémarrez nfogen
+  (`sudo systemctl restart nfogen`) pour les couper.
+- Passkeys : indisponibles en HTTP simple sur une adresse IP ; prévus quand
+  l'instance sera servie en HTTPS avec un nom de domaine.
 
 ### Configuration (variables d'environnement, toutes optionnelles)
 
 | Variable | Effet |
 |---|---|
-| `NFOGEN_API_TOKEN` | Protège `/profiles/store*` et `/accounts*`. N'affecte pas `/generate*` (voir `NFOGEN_REQUIRE_AUTH_FOR_GENERATE`). Absente : tout ouvert. |
+| `NFOGEN_API_TOKEN` | Appels automatiques (Bearer) : protège `/profiles/store*` ; ne permet plus la connexion web ni `/accounts*`. N'affecte pas `/generate*` (voir `NFOGEN_REQUIRE_AUTH_FOR_GENERATE`). Absente : tout ouvert. |
 | `NFOGEN_WEBHOOK_SECRET` | Mot de passe du webhook Radarr/Sonarr (`/webhooks/radarr`, `/webhooks/sonarr`), généré par `scripts/install.sh`. N'ouvre que ces deux adresses. Absent : webhook désactivé (`503`). |
-| `NFOGEN_ACCOUNTS_FILE` | Comptes admin nommés, alternative au token — voir ci-dessus. |
+| `NFOGEN_ACCOUNTS_FILE` | Comptes nommés (connexion web, mot de passe + TOTP) — voir ci-dessus. |
 | `NFOGEN_REQUIRE_AUTH_FOR_GENERATE` | `1` pour protéger aussi `/generate`, `/generate/json`, `/propose-name`. Désactivé par défaut. |
 | `NFOGEN_CORS_ORIGINS` | Origines cross-origin autorisées, séparées par des virgules. Aucun CORS par défaut. |
 | `NFOGEN_COOKIE_SECURE` | `1` pour cookie `Secure` (HTTPS uniquement). `0` par défaut. |

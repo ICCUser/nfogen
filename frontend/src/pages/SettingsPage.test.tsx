@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import SettingsPage from "./SettingsPage";
 import { ProfileProvider } from "../ProfileContext";
+import { ApiError } from "../api/types";
 import type { GapscanConfig } from "../api/types";
 
 vi.mock("../api/client", () => ({
   createAccount: vi.fn(),
   deleteAccount: vi.fn(),
   listAccounts: vi.fn(),
+  resetTotp: vi.fn(),
+  regenerateRecoveryCodes: vi.fn(),
   listAllProfiles: vi.fn(),
   readManagedProfile: vi.fn(),
   gapscanConfig: vi.fn(),
@@ -26,6 +29,8 @@ import {
   listAccounts,
   listAllProfiles,
   readManagedProfile,
+  regenerateRecoveryCodes,
+  resetTotp,
 } from "../api/client";
 import { getAuthStatus } from "../api/settings";
 
@@ -84,21 +89,85 @@ it("organise les sections en grille 2 colonnes, sans conteneur max-w-lg racine",
   expect(root?.className).not.toContain("max-w-lg");
 });
 
-describe("SettingsPage - comptes", () => {
-  it("affiche les identifiants renvoyes par listAccounts() (AccountInfo[])", async () => {
-    vi.mocked(getAuthStatus).mockResolvedValue({
-      authRequired: true,
-      authenticated: true,
-      username: "alice",
-      accountsLoginEnabled: true,
-      accountsBootstrapAvailable: false,
-    });
-    vi.mocked(listAccounts).mockResolvedValue([{ username: "alice", totpEnabled: true }]);
+const AUTHENTICATED = {
+  authRequired: true,
+  authenticated: true,
+  username: "alice",
+  accountsLoginEnabled: true,
+  accountsBootstrapAvailable: false,
+};
 
+describe("SettingsPage - comptes", () => {
+  beforeEach(() => {
+    vi.mocked(getAuthStatus).mockResolvedValue(AUTHENTICATED);
+    vi.mocked(listAccounts).mockResolvedValue([
+      { username: "alice", totpEnabled: true },
+      { username: "bob", totpEnabled: false },
+    ]);
+  });
+
+  it("liste les comptes avec l'état TOTP", async () => {
     renderPage();
 
     expect(await screen.findByText("alice")).toBeInTheDocument();
+    expect(screen.getByText("bob")).toBeInTheDocument();
+    expect(screen.getByText("TOTP actif")).toBeInTheDocument();
+    expect(screen.getByText("TOTP à activer")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Se déconnecter" })).toBeInTheDocument();
+    expect(screen.queryByText(/token/i)).not.toBeInTheDocument();
+  });
+
+  it("réinitialiser le TOTP demande un code", async () => {
+    const user = userEvent.setup();
+    vi.mocked(resetTotp).mockResolvedValue(undefined);
+    renderPage();
+    await screen.findByText("bob");
+
+    await user.click(screen.getByRole("button", { name: "Réinitialiser le TOTP de bob" }));
+    expect(resetTotp).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Code de vérification"), "123456");
+    await user.click(screen.getByRole("button", { name: "Confirmer" }));
+
+    expect(resetTotp).toHaveBeenCalledWith("bob", "123456");
+  });
+
+  it("prévient qu'on sera déconnecté en réinitialisant son propre TOTP", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("alice");
+
+    await user.click(screen.getByRole("button", { name: "Réinitialiser le TOTP de alice" }));
+
+    expect(screen.getByText(/vous serez déconnecté/i)).toBeInTheDocument();
+  });
+
+  it("affiche l'erreur d'un code de vérification invalide", async () => {
+    const user = userEvent.setup();
+    vi.mocked(resetTotp).mockRejectedValue(new ApiError(403, "Code de vérification invalide."));
+    renderPage();
+    await screen.findByText("bob");
+
+    await user.click(screen.getByRole("button", { name: "Réinitialiser le TOTP de bob" }));
+    await user.type(screen.getByLabelText("Code de vérification"), "000000");
+    await user.click(screen.getByRole("button", { name: "Confirmer" }));
+
+    expect(await screen.findByText("Code de vérification invalide.")).toBeInTheDocument();
+  });
+
+  it("régénère et affiche les codes de secours", async () => {
+    const user = userEvent.setup();
+    vi.mocked(regenerateRecoveryCodes).mockResolvedValue(["aaaa-1111", "bbbb-2222"]);
+    renderPage();
+    await screen.findByText("alice");
+
+    await user.click(screen.getByRole("button", { name: "Régénérer mes codes de secours" }));
+    await user.type(screen.getByLabelText("Code de vérification"), "654321");
+    await user.click(screen.getByRole("button", { name: "Confirmer" }));
+
+    expect(regenerateRecoveryCodes).toHaveBeenCalledWith("654321");
+    expect(await screen.findByText("aaaa-1111")).toBeInTheDocument();
+    expect(screen.getByText("bbbb-2222")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Télécharger .txt" })).toBeInTheDocument();
   });
 });
 

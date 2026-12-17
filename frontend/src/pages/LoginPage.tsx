@@ -11,6 +11,7 @@ import {
 } from "../api/settings";
 import { ApiError } from "../api/types";
 import Button from "../components/Button";
+import RecoveryCodes from "../components/RecoveryCodes";
 
 /** Ecran de connexion plein page (pas de rail lateral) : mot de passe, puis
  * code TOTP (compte equipe) ou enrolement obligatoire + codes de secours.
@@ -79,7 +80,6 @@ export default function LoginPage({
   const [setup, setSetup] = useState<{ secret: string; qrDataUri: string } | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [baseUrl, setBaseUrlField] = useState(() => getBaseUrl());
@@ -165,24 +165,6 @@ export default function LoginPage({
       setSaved(false);
       setStep("recovery");
     });
-  }
-
-  async function copyCodes() {
-    try {
-      await navigator.clipboard.writeText(recoveryCodes.join("\n"));
-      setCopied(true);
-    } catch {
-      setError("Copie impossible : utilisez le téléchargement.");
-    }
-  }
-
-  function downloadCodes() {
-    const url = URL.createObjectURL(new Blob([recoveryCodes.join("\n") + "\n"], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "nfogen-codes-de-secours.txt";
-    a.click();
-    URL.revokeObjectURL(url);
   }
 
   // --- Serveur injoignable -------------------------------------------------
@@ -346,15 +328,7 @@ export default function LoginPage({
       <p className="mb-2.5 rounded-md bg-warn-bg px-2.5 py-2 text-[13px] text-warn">
         Affichés une seule fois. Chacun ne sert qu'une fois, si vous perdez votre téléphone.
       </p>
-      <ul className="mb-2.5 grid grid-cols-2 gap-1.5 rounded-md bg-surface-2 p-2.5 font-mono text-[13px]">
-        {recoveryCodes.map((c) => (
-          <li key={c}>{c}</li>
-        ))}
-      </ul>
-      <div className="flex gap-2">
-        <Button size="sm" onClick={() => void copyCodes()}>{copied ? "Copié" : "Copier"}</Button>
-        <Button size="sm" onClick={downloadCodes}>Télécharger .txt</Button>
-      </div>
+      <RecoveryCodes codes={recoveryCodes} />
       <ErrorLine message={error} />
       <label className="mt-3 flex items-center gap-2 text-[13px] text-ink-dim">
         <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
