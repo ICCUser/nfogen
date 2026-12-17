@@ -5,6 +5,10 @@ necessite `pip install -e ".[api]"`) :
     nfogen serve                             # http://localhost:8000
     nfogen serve --host 127.0.0.1 --port 9000
 
+Comptes de l'interface web (secours cote serveur, necessite NFOGEN_ACCOUNTS_FILE) :
+    nfogen accounts create <identifiant>     # mot de passe demande (2 fois)
+    nfogen accounts reset-totp <identifiant> # perte du telephone et des codes de secours
+
 Exemples :
     nfogen --list
     nfogen -i film.mkv                       # categorie auto-detectee
@@ -25,6 +29,7 @@ de l'API, cf. `nfogen/profile_store.py` -- necessite NFOGEN_PROFILES_DIR) :
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import sys
 from pathlib import Path
@@ -174,10 +179,52 @@ def _resolve_output_path(out_arg: str | None, canonical_name: str | None) -> str
     return out_arg
 
 
+def _accounts(argv: list[str]) -> int:
+    """`nfogen accounts` : commandes de secours cote serveur (creation d'un
+    compte, reinitialisation du TOTP). Le mot de passe n'est jamais passe en
+    argument : il est demande de facon interactive."""
+    from . import accounts
+
+    parser = argparse.ArgumentParser(
+        prog="nfogen accounts", description="Gestion des comptes de l'interface web."
+    )
+    sub = parser.add_subparsers(dest="action", required=True)
+    p_create = sub.add_parser("create", help="Cree un compte (mot de passe demande)")
+    p_create.add_argument("username", metavar="identifiant")
+    p_reset = sub.add_parser("reset-totp", help="Reinitialise le TOTP et les codes de secours")
+    p_reset.add_argument("username", metavar="identifiant")
+    args = parser.parse_args(argv)
+
+    if not accounts.is_configured():
+        print("Erreur : NFOGEN_ACCOUNTS_FILE n'est pas definie.", file=sys.stderr)
+        return 1
+
+    try:
+        if args.action == "create":
+            password = getpass.getpass("Mot de passe : ")
+            if password != getpass.getpass("Confirmer le mot de passe : "):
+                print("Erreur : les mots de passe ne sont pas identiques.", file=sys.stderr)
+                return 1
+            accounts.create_account(args.username, password)
+            print(f"Compte '{args.username}' cree.")
+        else:
+            accounts.reset_totp(args.username)
+            print(
+                f"TOTP de '{args.username}' reinitialise : "
+                "il sera reconfigure a la prochaine connexion."
+            )
+    except accounts.AccountsError as exc:
+        print(f"Erreur : {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = sys.argv[1:] if argv is None else argv
     if raw_argv[:1] == ["serve"]:
         return _serve(raw_argv[1:])
+    if raw_argv[:1] == ["accounts"]:
+        return _accounts(raw_argv[1:])
 
     parser = argparse.ArgumentParser(
         prog="nfogen", description="Generateur de fichiers NFO base sur des profils."

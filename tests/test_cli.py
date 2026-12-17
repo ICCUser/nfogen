@@ -159,3 +159,66 @@ def test_profile_store_flags_take_priority_over_generation():
     generation normale (qui exigerait --in/--data) : verifie qu'aucun des
     deux n'est requis quand un flag de gestion de profil est fourni."""
     assert cli.main(["--profile-store-list"]) == 0  # ne doit pas lever via parser.error
+
+
+# ---------- nfogen accounts create / reset-totp ----------
+
+
+def _feed_passwords(monkeypatch, *values):
+    import getpass
+
+    it = iter(values)
+    calls = []
+
+    def fake(prompt=""):
+        calls.append(prompt)
+        return next(it)
+
+    monkeypatch.setattr(getpass, "getpass", fake)
+    return calls
+
+
+def test_cli_accounts_create_prompts_twice(tmp_path, monkeypatch):
+    from nfogen import accounts
+
+    monkeypatch.setenv("NFOGEN_ACCOUNTS_FILE", str(tmp_path / "accounts.json"))
+    calls = _feed_passwords(monkeypatch, "motdepasse-solide", "motdepasse-solide")
+    assert cli.main(["accounts", "create", "alice"]) == 0
+    assert len(calls) == 2
+    assert accounts.authenticate("alice", "motdepasse-solide")
+
+
+def test_cli_accounts_create_mismatch_fails(tmp_path, monkeypatch, capsys):
+    from nfogen import accounts
+
+    monkeypatch.setenv("NFOGEN_ACCOUNTS_FILE", str(tmp_path / "accounts.json"))
+    _feed_passwords(monkeypatch, "motdepasse-solide", "autre-chose-12")
+    assert cli.main(["accounts", "create", "alice"]) == 1
+    assert "identiques" in capsys.readouterr().err
+    assert "alice" not in accounts.list_accounts()
+
+
+def test_cli_accounts_reset_totp(tmp_path, monkeypatch):
+    from nfogen import accounts
+
+    monkeypatch.setenv("NFOGEN_ACCOUNTS_FILE", str(tmp_path / "accounts.json"))
+    accounts.create_account("alice", "motdepasse-solide")
+    secret = accounts.new_totp_secret()
+    import pyotp
+
+    accounts.enroll_totp("alice", secret, pyotp.TOTP(secret).now())
+    assert accounts.has_totp("alice")
+    assert cli.main(["accounts", "reset-totp", "alice"]) == 0
+    assert not accounts.has_totp("alice")
+
+
+def test_cli_accounts_unknown_user_fails(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("NFOGEN_ACCOUNTS_FILE", str(tmp_path / "accounts.json"))
+    assert cli.main(["accounts", "reset-totp", "fantome"]) == 1
+    assert capsys.readouterr().err.strip()
+
+
+def test_cli_accounts_requires_accounts_file(monkeypatch, capsys):
+    monkeypatch.delenv("NFOGEN_ACCOUNTS_FILE", raising=False)
+    assert cli.main(["accounts", "reset-totp", "alice"]) == 1
+    assert "NFOGEN_ACCOUNTS_FILE" in capsys.readouterr().err
