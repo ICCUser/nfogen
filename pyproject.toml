@@ -36,6 +36,8 @@ api = [
     "fastapi>=0.159.1",
     "uvicorn[standard]>=0.54.0",
     "python-multipart>=0.0.32",  # upload de fichiers via HTTP
+    "pyotp>=2.9",  # second facteur TOTP (accounts.py)
+    "segno>=1.6",  # QR code d'enrolement TOTP (SVG, sans Pillow)
 ]
 gapscan = [
     "httpx>=0.28.1",  # c411_client.py / sonarr_client.py / radarr_client.py (voir GAPSCAN.md)
