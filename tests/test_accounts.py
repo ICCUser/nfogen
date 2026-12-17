@@ -202,9 +202,23 @@ def test_totp_accepts_previous_window(clock):
 
 def test_totp_rejects_two_windows_old(clock):
     secret, _ = _enrolled(clock)
-    old = _code(secret, clock["now"])
-    clock["now"] += 90
-    assert accounts.verify_second_factor("alice", old, allow_recovery=False) is False
+    clock["now"] += 120
+    # pas base-2, jamais consomme : seul le rejet de fenetre doit le refuser
+    stale = _code(secret, clock["now"] - 60)
+    assert accounts.verify_second_factor("alice", stale, allow_recovery=False) is False
+
+
+def test_totp_accepts_next_window(clock):
+    secret, _ = _enrolled(clock)
+    clock["now"] += 30
+    assert accounts.verify_second_factor("alice", _code(secret, clock["now"] + 30)) is True
+
+
+def test_non_ascii_codes_are_refused_without_raising(clock):
+    _enrolled(clock)
+    assert accounts.verify_second_factor("alice", "\u00e923456") is False
+    assert accounts.verify_second_factor("alice", "\u00c9BCDE-FGHJK") is False
+    assert accounts.verify_second_factor("alice", "\u0663\u0663\u0663\u0663\u0663\u0663") is False
 
 
 def test_totp_code_cannot_be_replayed(clock):

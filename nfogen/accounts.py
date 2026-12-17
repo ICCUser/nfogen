@@ -217,7 +217,9 @@ def _check_totp(secret: str, code: str, last_step: int | None) -> int | None:
     """Pas TOTP accepte (tolerance +-1) et strictement posterieur au dernier
     pas consomme (anti-rejeu), ou None."""
     code = (code or "").strip()
-    if not code:
+    # hmac.compare_digest leve TypeError sur une chaine non ASCII : on refuse
+    # tout ce qui n'est pas 6 chiffres ASCII avant de comparer.
+    if not (code.isascii() and code.isdigit()):
         return None
     t = pyotp.TOTP(secret, interval=_TOTP_INTERVAL)
     now = time.time()
@@ -281,7 +283,7 @@ def verify_second_factor(username: str, code: str, *, allow_recovery: bool = Tru
             entry["totp_last_step"] = step
             _save(accounts)
             return True
-        if allow_recovery:
+        if allow_recovery and code.isascii():
             digest = _hash_code(_normalize_recovery(code))
             for stored in entry["recovery_codes"]:
                 if hmac.compare_digest(stored, digest):
