@@ -142,9 +142,9 @@ const LUCIFER_S06: LibraryItem = {
   ...LUCIFER_S05, season_number: 6, key: '["series",305288,6]', local_paths: ["/media/lucifer/s06.mkv"],
 };
 
-function renderPage() {
+function renderPage(url = "/library") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[url]}>
       <ProfileProvider>
         <LibraryPage />
       </ProfileProvider>
@@ -1037,5 +1037,25 @@ describe("LibraryPage, verdicts de slot", () => {
     renderPage();
     await screen.findByText(/Matrix \(1999\)/);
     expect(within(screen.getByRole("table")).getByText("Déjà couvert")).toBeInTheDocument();
+  });
+
+  it("lit le type, le statut et la conformite dans l'adresse (liens du tableau de bord)", async () => {
+    renderPage("/library?media_type=movie&status=upload_ready&conformity=conforme");
+    await waitFor(() => {
+      const lastCall = vi.mocked(libraryResults).mock.calls.at(-1)?.[0];
+      expect(lastCall?.mediaType).toBe("movie");
+      expect(lastCall?.status).toBe("upload_ready");
+      expect(lastCall?.conformity).toBe("conforme");
+    });
+    expect(screen.getByRole("option", { name: "Uploadables (slot libre, bat l'occupant, coexiste)" })).toBeInTheDocument();
+  });
+
+  it("ignore une valeur inconnue dans l'adresse", async () => {
+    renderPage("/library?media_type=film&status=nimporte&conformity=bof");
+    await waitFor(() => expect(libraryResults).toHaveBeenCalled());
+    const lastCall = vi.mocked(libraryResults).mock.calls.at(-1)?.[0];
+    expect(lastCall?.mediaType).toBeUndefined();
+    expect(lastCall?.status).toBeUndefined();
+    expect(lastCall?.conformity).toBeUndefined();
   });
 });

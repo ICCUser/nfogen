@@ -1,6 +1,6 @@
 import { Check, ChevronDown, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   type ColumnDef,
   type SortingState,
@@ -233,12 +233,32 @@ function PaginationBar({
  * faisaient doublon -- "je trouve qu'elle sert pas en fait") : un seul
  * tableau, une seule configuration, un seul mecanisme de scan (bulk ou
  * restreint a la selection). */
+type StatusFilter = LibraryStatus | "not_verified" | "upload_ready" | "";
+
+const URL_MEDIA_TYPES = ["movie", "series"] as const;
+const URL_STATUSES: StatusFilter[] = [
+  "not_verified", "upload_ready", "slot_free", "beats_occupant", "coexist", "beaten", "no_slot", "error",
+];
+const URL_CONFORMITY: ConformityState[] = ["conforme", "non_conforme", "partiel", "inconnu"];
+
+/** Valeur d'un parametre de l'adresse si elle est connue, sinon "" (un lien
+ * mal forme ne filtre rien plutot que de vider la liste). */
+function fromUrl<T extends string>(params: URLSearchParams, name: string, allowed: readonly T[]): T | "" {
+  const value = params.get(name);
+  return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : "";
+}
+
 export default function LibraryPage() {
   const { profile, displayName: trackerDisplayName } = useProfile();
+  // Type, statut et conformite vivent aussi dans l'adresse : les chiffres
+  // du tableau de bord ouvrent la Bibliotheque deja filtree, et Retour ou
+  // un favori retrouvent la meme selection.
+  const [searchParams, setSearchParams] = useSearchParams();
   const SLOT_FILTERS: SlotStatus[] = ["slot_free", "beats_occupant", "coexist", "beaten", "no_slot"];
-  const STATUS_FILTERS: { value: LibraryStatus | "not_verified" | ""; label: string }[] = [
+  const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
     { value: "", label: "Tous les statuts" },
     { value: "not_verified", label: "Non vérifié" },
+    { value: "upload_ready", label: "Uploadables (slot libre, bat l'occupant, coexiste)" },
     ...SLOT_FILTERS.map((value) => ({ value, label: statusLabel(value, trackerDisplayName) })),
     { value: "error", label: statusLabel("error", trackerDisplayName) },
   ];
@@ -268,21 +288,35 @@ export default function LibraryPage() {
     const timer = window.setTimeout(() => setDebouncedQ(q), 400);
     return () => window.clearTimeout(timer);
   }, [q]);
-  const [mediaType, setMediaType] = useState<"" | "movie" | "series">("");
+  const [mediaType, setMediaType] = useState<"" | "movie" | "series">(
+    () => fromUrl(searchParams, "media_type", URL_MEDIA_TYPES),
+  );
   const [genre, setGenre] = useState("");
   const [trackerGenre, setTrackerGenre] = useState<"" | "anime" | "documentaire">("");
-  const [statusFilter, setStatusFilter] = useState<LibraryStatus | "not_verified" | "">("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => fromUrl(searchParams, "status", URL_STATUSES));
   const [addedSinceDays, setAddedSinceDays] = useState("");
   const [processed, setProcessed] = useState<"" | "true" | "false">("");
   const [mediainfoFilter, setMediainfoFilter] = useState<"" | MediainfoState>("");
-  const [conformityFilter, setConformityFilter] = useState<"" | ConformityState>("");
+  const [conformityFilter, setConformityFilter] = useState<"" | ConformityState>(
+    () => fromUrl(searchParams, "conformity", URL_CONFORMITY),
+  );
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    for (const [name, value] of [["media_type", mediaType], ["status", statusFilter], ["conformity", conformityFilter]]) {
+      if (value) next.set(name, value);
+      else next.delete(name);
+    }
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+  }, [mediaType, statusFilter, conformityFilter, searchParams, setSearchParams]);
   const [notice, setNotice] = useState<string | null>(null);
   // Filtres secondaires replies par defaut (audit front 2026-10-14, lot 6 :
   // 7 filtres + 3 boutons de selection au meme niveau repoussaient le
   // tableau sous la ligne de flottaison, surtout sur mobile). Le bouton
   // "Filtres" affiche combien sont actifs, pour qu'un filtre cache ne
   // fasse jamais disparaitre des lignes sans explication.
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  // Ouverts d'emblee si l'adresse filtre deja la conformite (lien du
+  // tableau de bord) : le filtre actif reste visible.
+  const [showMoreFilters, setShowMoreFilters] = useState(() => searchParams.has("conformity"));
   const advancedFilterCount = [genre, trackerGenre, addedSinceDays, processed, mediainfoFilter, conformityFilter].filter((v) => v !== "").length;
   const [page, setPage] = useState(1);
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -637,7 +671,9 @@ export default function LibraryPage() {
   async function handleExportCsv() {
     try {
       const blob = await gapscanExportCsv({
-        status: statusFilter && statusFilter !== "not_verified" ? statusFilter : undefined,
+        status: statusFilter && statusFilter !== "not_verified" && statusFilter !== "upload_ready"
+          ? statusFilter
+          : undefined,
         mediaType: mediaType || undefined,
         genre: trackerGenre || undefined,
         profile,
@@ -944,7 +980,7 @@ export default function LibraryPage() {
               aria-label="Statut"
               className="mt-1 block w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink sm:w-48"
               value={statusFilter}
-              onChange={(e) => resetPageAnd(setStatusFilter)(e.target.value as LibraryStatus | "not_verified" | "")}
+              onChange={(e) => resetPageAnd(setStatusFilter)(e.target.value as StatusFilter)}
             >
               {STATUS_FILTERS.map((f) => (
                 <option key={f.value} value={f.value}>

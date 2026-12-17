@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { getDashboard } from "../api/client";
-import type { DashboardResponse, DashboardService, DashboardWebhook, ServiceState } from "../api/types";
+import { getDashboard, getUploadReady } from "../api/client";
+import type {
+  DashboardResponse,
+  DashboardService,
+  DashboardWebhook,
+  ServiceState,
+  UploadReadyCounts,
+  UploadReadyVerdict,
+} from "../api/types";
 import PageToolbar from "../components/PageToolbar";
 import { KIND_LABELS, STATE_BADGE_CLASS, STATE_LABELS } from "../lib/taskLabels";
 import { formatBytes } from "../lib/transfer";
@@ -103,6 +110,102 @@ function Kpi({ label, value, hint, hintClass = "text-ink-dim", children }: {
       <p className="mt-1 font-display text-2xl font-bold text-ink">{value}</p>
       {hint && <p className={`mt-1 text-xs ${hintClass}`}>{hint}</p>}
       {children}
+    </Card>
+  );
+}
+
+const READY_ROWS: { id: UploadReadyVerdict; label: string }[] = [
+  { id: "slot_free", label: "Slot libre" },
+  { id: "beats_occupant", label: "Bat l'occupant" },
+  { id: "coexist", label: "Coexiste" },
+];
+
+const READY_MEDIA = {
+  movie: { title: "Films", one: "film", many: "films" },
+  series: { title: "Séries", one: "série", many: "séries" },
+} as const;
+
+function libraryLink(media: "movie" | "series", status: string, conformity: string): string {
+  return `/library?media_type=${media}&status=${status}&conformity=${conformity}`;
+}
+
+/** Nombre cliquable vers la Bibliotheque filtree ; 0 reste du texte (rien a ouvrir). */
+function CountLink({ n, to, label, className = "" }: { n: number; to: string; label: string; className?: string }) {
+  if (n === 0) return <span className={`text-ink-faint ${className}`}>0</span>;
+  return (
+    <Link to={to} aria-label={label} className={`text-accent underline-offset-2 hover:underline ${className}`}>
+      {n}
+    </Link>
+  );
+}
+
+/** Titres uploadables cote slot pour un type : total des conformes (le chiffre
+ * a traiter), puis le detail par verdict, conformes et non conformes. */
+function ReadyCard({ media, counts }: { media: "movie" | "series"; counts: UploadReadyCounts["movie"] }) {
+  const words = READY_MEDIA[media];
+  const noun = (n: number) => (n > 1 ? words.many : words.one);
+  const ready = READY_ROWS.reduce((sum, r) => sum + counts[r.id].conforme, 0);
+  const unknown = READY_ROWS.reduce((sum, r) => sum + counts[r.id].inconnu + counts[r.id].partiel, 0);
+  return (
+    <Card>
+      <p className="text-xs text-ink-dim">{words.title}</p>
+      <p className="mt-1 font-display text-2xl font-bold">
+        {ready === 0 ? (
+          <span className="text-ink">0 prêt</span>
+        ) : (
+          <Link
+            to={libraryLink(media, "upload_ready", "conforme")}
+            aria-label={`${ready} ${noun(ready)} prêt${ready > 1 ? "s" : ""}`}
+            className="text-ink underline-offset-4 hover:text-accent hover:underline"
+          >
+            {`${ready} prêt${ready > 1 ? "s" : ""}`}
+          </Link>
+        )}
+      </p>
+      <table className="mt-2 w-full text-sm">
+        <thead>
+          <tr className="text-xs text-ink-dim">
+            <th scope="col" className="py-1 text-left font-normal">Verdict</th>
+            <th scope="col" className="py-1 text-right font-normal">Conformes</th>
+            <th scope="col" className="py-1 text-right font-normal">Non conformes</th>
+          </tr>
+        </thead>
+        <tbody>
+          {READY_ROWS.map((row) => {
+            const ok = counts[row.id].conforme;
+            const ko = counts[row.id].non_conforme;
+            const verdict = row.label.toLowerCase();
+            return (
+              <tr key={row.id} className="border-t border-line">
+                <th scope="row" className="py-1.5 text-left font-normal text-ink">{row.label}</th>
+                <td className="py-1.5 text-right tabular-nums">
+                  <CountLink
+                    n={ok}
+                    to={libraryLink(media, row.id, "conforme")}
+                    label={`${ok} ${noun(ok)} ${verdict}, conforme${ok > 1 ? "s" : ""}`}
+                    className="font-medium"
+                  />
+                </td>
+                <td className="py-1.5 text-right tabular-nums">
+                  <CountLink
+                    n={ko}
+                    to={libraryLink(media, row.id, "non_conforme")}
+                    label={`${ko} ${noun(ko)} ${verdict}, non conforme${ko > 1 ? "s" : ""}`}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {unknown > 0 && (
+        <Link
+          to={libraryLink(media, "upload_ready", "inconnu")}
+          className="mt-2 inline-block text-xs text-accent underline-offset-2 hover:underline"
+        >
+          {`${unknown} ${noun(unknown)} à vérifier (conformité pas encore connue)`}
+        </Link>
+      )}
     </Card>
   );
 }
@@ -236,6 +339,8 @@ function formatRecent(epoch: number, nowSec: number): string {
  * mises en cache cote serveur (60 s), jamais de requete vers C411. */
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardResponse | null>(null);
+  // Compte separe : une Bibliotheque indisponible masque seulement la section.
+  const [ready, setReady] = useState<UploadReadyCounts | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nowSec, setNowSec] = useState(() => Date.now() / 1000);
   const aliveRef = useRef(true);
@@ -246,10 +351,11 @@ export default function DashboardPage() {
     const seq = ++requestSeqRef.current;
     const isStale = () => !aliveRef.current || seq < appliedSeqRef.current;
     try {
-      const next = await getDashboard();
+      const [next, counts] = await Promise.all([getDashboard(), getUploadReady().catch(() => null)]);
       if (isStale()) return;
       appliedSeqRef.current = seq;
       setData(next);
+      setReady(counts);
       setError(null);
     } catch (err) {
       if (isStale()) return;
@@ -317,9 +423,27 @@ export default function DashboardPage() {
             </div>
           </section>
 
+          {ready && (
+            <section aria-label="Prêts pour C411">
+              <SectionTitle>Prêts pour C411</SectionTitle>
+              <p className="-mt-1 mb-2 text-xs text-ink-dim">
+                Slot libre, bat l&apos;occupant ou coexiste, d&apos;après le dernier scan ·{" "}
+                <span>
+                  {data.stats.gapscan_saved_at !== null
+                    ? `dernier scan : ${formatWhen(data.stats.gapscan_saved_at, nowSec)}`
+                    : "aucun scan enregistré"}
+                </span>
+              </p>
+              <div className="grid gap-2.5 md:grid-cols-2">
+                <ReadyCard media="movie" counts={ready.movie} />
+                <ReadyCard media="series" counts={ready.series} />
+              </div>
+            </section>
+          )}
+
           <section aria-label="7 derniers jours">
             <SectionTitle>7 derniers jours</SectionTitle>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
               <Kpi
                 label="Envoyés à C411"
                 value={String(data.stats.sent_7d)}
@@ -334,15 +458,6 @@ export default function DashboardPage() {
                   successTotal > 0
                     ? `${success?.failed ?? 0} erreur${(success?.failed ?? 0) > 1 ? "s" : ""} sur ${successTotal}`
                     : "aucune cette semaine"
-                }
-              />
-              <Kpi
-                label="À uploader"
-                value={data.stats.gapscan_missing === null ? "—" : String(data.stats.gapscan_missing)}
-                hint={
-                  data.stats.gapscan_saved_at !== null
-                    ? `dernier scan : ${formatWhen(data.stats.gapscan_saved_at, nowSec)}`
-                    : "aucun scan enregistré"
                 }
               />
               <Kpi label="File à seeder" value={String(data.stats.seed_queue)}>

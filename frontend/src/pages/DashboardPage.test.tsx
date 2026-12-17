@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/client", () => ({
   getDashboard: vi.fn(),
+  getUploadReady: vi.fn(),
 }));
 
-import { getDashboard } from "../api/client";
-import type { DashboardResponse } from "../api/types";
+import { getDashboard, getUploadReady } from "../api/client";
+import type { DashboardResponse, UploadReadyCounts } from "../api/types";
 import DashboardPage from "./DashboardPage";
 
 const NOW = 1_800_000_000;
@@ -48,6 +49,16 @@ const RESPONSE: DashboardResponse = {
   ],
 };
 
+const ZERO = { conforme: 0, non_conforme: 0, partiel: 0, inconnu: 0 };
+const READY: UploadReadyCounts = {
+  movie: {
+    slot_free: { ...ZERO, conforme: 35, non_conforme: 2 },
+    beats_occupant: { ...ZERO, conforme: 45, non_conforme: 1 },
+    coexist: { ...ZERO, conforme: 15 },
+  },
+  series: { slot_free: { ...ZERO, conforme: 96 }, beats_occupant: ZERO, coexist: ZERO },
+};
+
 function renderPage() {
   return render(
     <MemoryRouter>
@@ -58,6 +69,8 @@ function renderPage() {
 
 beforeEach(() => {
   vi.mocked(getDashboard).mockReset();
+  vi.mocked(getUploadReady).mockReset();
+  vi.mocked(getUploadReady).mockResolvedValue(READY);
   vi.spyOn(Date, "now").mockReturnValue(NOW * 1000);
 });
 
@@ -81,8 +94,6 @@ describe("DashboardPage", () => {
     expect(within(week).getByText("+5 vs semaine d'avant")).toBeInTheDocument();
     expect(within(week).getByText("96 %")).toBeInTheDocument();
     expect(within(week).getByText("1 erreur sur 24")).toBeInTheDocument();
-    expect(within(week).getByText("318")).toBeInTheDocument();
-    expect(within(week).getByText("À uploader")).toBeInTheDocument();
     expect(within(week).getByText("1,2 To libres")).toBeInTheDocument();
     expect(within(week).getByText("48,0 Mo")).toBeInTheDocument();
     expect(within(week).getByRole("img", { name: /14 jours : 13 au total/ })).toBeInTheDocument();
@@ -134,5 +145,31 @@ describe("DashboardPage", () => {
     vi.mocked(getDashboard).mockRejectedValue(new Error("Token refusé"));
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("Token refusé");
+  });
+
+  it("compte les titres prets pour C411 et ouvre la Bibliotheque filtree", async () => {
+    vi.mocked(getDashboard).mockResolvedValue(RESPONSE);
+    renderPage();
+
+    const ready = await screen.findByRole("region", { name: "Prêts pour C411" });
+    expect(within(ready).getByText("95 prêts")).toBeInTheDocument();
+    expect(within(ready).getByText("96 prêts")).toBeInTheDocument();
+    expect(within(ready).getByRole("link", { name: "35 films slot libre, conformes" })).toHaveAttribute(
+      "href", "/library?media_type=movie&status=slot_free&conformity=conforme",
+    );
+    expect(within(ready).getByRole("link", { name: "1 film bat l'occupant, non conforme" })).toHaveAttribute(
+      "href", "/library?media_type=movie&status=beats_occupant&conformity=non_conforme",
+    );
+    expect(within(ready).getByRole("link", { name: "95 films prêts" })).toHaveAttribute(
+      "href", "/library?media_type=movie&status=upload_ready&conformity=conforme",
+    );
+  });
+
+  it("n'affiche pas la section si le compte est indisponible", async () => {
+    vi.mocked(getDashboard).mockResolvedValue(RESPONSE);
+    vi.mocked(getUploadReady).mockRejectedValue(new Error("503"));
+    renderPage();
+    await screen.findByRole("region", { name: "Services" });
+    expect(screen.queryByRole("region", { name: "Prêts pour C411" })).not.toBeInTheDocument();
   });
 });

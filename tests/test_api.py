@@ -4322,3 +4322,50 @@ def test_movie_slot_applies_webrip_size(reload_api, monkeypatch):
                    [("F.2020.MULTI.VF2.1080p.WEB-DL.AAC.2.0.x264-X", 1_000_000)], size=9_000_000_000),
     ])
     assert client.get("/gapscan/library").json()["items"][0]["status"] == "beaten"
+
+
+def test_upload_ready_counts_by_verdict_and_conformity(reload_api, monkeypatch):
+    from nfogen.gapscan import GapStatus
+
+    name = "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T"
+    _conf_store("/m/a.mkv", _conf_facts(4_000_000))
+    _conf_store("/m/b.mkv", _conf_facts(980_000))
+    _conf_store("/s/c.mkv", _conf_facts(4_000_000))
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case(name, [], paths=("/m/a.mkv",), key_suffix="A"),
+        _slot_case(name, [], paths=("/m/b.mkv",), key_suffix="B"),
+        _slot_case(name, [], paths=(), key_suffix="D"),
+        _slot_case(name, [], paths=("/s/c.mkv",), media_type="series", key_suffix="C"),
+        _slot_case(name, [], status=GapStatus.ERROR, paths=("/m/a.mkv",), key_suffix="E"),
+    ])
+    body = client.get("/gapscan/library/upload-ready").json()
+    zero = {"conforme": 0, "non_conforme": 0, "partiel": 0, "inconnu": 0}
+    assert body["movie"]["slot_free"] == {**zero, "conforme": 1, "non_conforme": 1, "inconnu": 1}
+    assert body["movie"]["beats_occupant"] == zero and body["movie"]["coexist"] == zero
+    assert body["series"]["slot_free"] == {**zero, "conforme": 1}
+
+
+def test_upload_ready_matches_library_filters(reload_api, monkeypatch):
+    name = "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T"
+    _conf_store("/m/a.mkv", _conf_facts(4_000_000))
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case(name, [], paths=("/m/a.mkv",), key_suffix="A"),
+    ])
+    ready = client.get("/gapscan/library/upload-ready").json()["movie"]["slot_free"]["conforme"]
+    listed = client.get(
+        "/gapscan/library", params={"media_type": "movie", "status": "slot_free", "conformity": "conforme"}
+    ).json()["total"]
+    assert ready == listed == 1
+
+
+def test_library_upload_ready_status_groups_three_verdicts(reload_api, monkeypatch):
+    from nfogen.gapscan import GapStatus
+
+    name = "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T"
+    _conf_store("/m/a.mkv", _conf_facts(4_000_000))
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case(name, [], paths=("/m/a.mkv",), key_suffix="A"),
+        _slot_case(name, [], status=GapStatus.ERROR, paths=("/m/a.mkv",), key_suffix="E"),
+    ])
+    items = client.get("/gapscan/library", params={"status": "upload_ready"}).json()["items"]
+    assert [i["status"] for i in items] == ["slot_free"]
