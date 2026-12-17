@@ -17,21 +17,22 @@ vi.mock("../api/client", () => ({
 }));
 vi.mock("../api/settings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/settings")>();
-  return { ...actual, getAuthStatus: vi.fn(), login: vi.fn(), logout: vi.fn() };
+  return { ...actual, getAuthStatus: vi.fn(), logout: vi.fn() };
 });
 
 import {
   gapscanConfig,
   gapscanConfigWrite,
+  listAccounts,
   listAllProfiles,
   readManagedProfile,
 } from "../api/client";
-import { getAuthStatus, login } from "../api/settings";
+import { getAuthStatus } from "../api/settings";
 
-const UNAUTHENTICATED_TOKEN_ONLY = {
+const UNAUTHENTICATED = {
   authRequired: true,
   authenticated: false,
-  tokenLoginEnabled: true,
+  username: null,
   accountsLoginEnabled: false,
   accountsBootstrapAvailable: false,
 };
@@ -69,7 +70,7 @@ beforeEach(() => {
     name: "c411", rules: { tracker: { display_name: "C411" } }, templates: {},
   });
   vi.mocked(gapscanConfig).mockResolvedValue(CONFIGURED);
-  vi.mocked(getAuthStatus).mockResolvedValue(UNAUTHENTICATED_TOKEN_ONLY);
+  vi.mocked(getAuthStatus).mockResolvedValue(UNAUTHENTICATED);
 });
 
 afterEach(() => vi.resetAllMocks());
@@ -83,35 +84,21 @@ it("organise les sections en grille 2 colonnes, sans conteneur max-w-lg racine",
   expect(root?.className).not.toContain("max-w-lg");
 });
 
-describe("SettingsPage - connexion par token", () => {
-  it("chemin heureux : token valide -> login() appele, statut 'Connecte' affiche", async () => {
-    vi.mocked(getAuthStatus)
-      .mockResolvedValueOnce(UNAUTHENTICATED_TOKEN_ONLY)
-      .mockResolvedValueOnce({ ...UNAUTHENTICATED_TOKEN_ONLY, authenticated: true });
-    vi.mocked(login).mockResolvedValue(undefined);
+describe("SettingsPage - comptes", () => {
+  it("affiche les identifiants renvoyes par listAccounts() (AccountInfo[])", async () => {
+    vi.mocked(getAuthStatus).mockResolvedValue({
+      authRequired: true,
+      authenticated: true,
+      username: "alice",
+      accountsLoginEnabled: true,
+      accountsBootstrapAvailable: false,
+    });
+    vi.mocked(listAccounts).mockResolvedValue([{ username: "alice", totpEnabled: true }]);
 
     renderPage();
 
-    const tokenInput = await screen.findByLabelText("Token API");
-    await userEvent.type(tokenInput, "mon-token-secret");
-    await userEvent.click(screen.getByRole("button", { name: "Se connecter" }));
-
-    expect(login).toHaveBeenCalledWith({ token: "mon-token-secret" });
-    expect(await screen.findByText("Connecté.")).toBeInTheDocument();
-  });
-
-  it("token invalide : message d'erreur affiche, formulaire de connexion toujours visible", async () => {
-    vi.mocked(login).mockRejectedValue(new Error("Token API invalide."));
-
-    renderPage();
-
-    const tokenInput = await screen.findByLabelText("Token API");
-    await userEvent.type(tokenInput, "mauvais-token");
-    await userEvent.click(screen.getByRole("button", { name: "Se connecter" }));
-
-    expect(await screen.findByText("Token API invalide.")).toBeInTheDocument();
-    expect(screen.queryByText("Connecté.")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Token API")).toBeInTheDocument();
+    expect(await screen.findByText("alice")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Se déconnecter" })).toBeInTheDocument();
   });
 });
 

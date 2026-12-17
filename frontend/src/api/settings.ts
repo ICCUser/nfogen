@@ -6,6 +6,8 @@
 // localStorage (alerte CodeQL "Clear text storage of sensitive
 // information"), accessible a tout script s'executant sur la page.
 
+import { request } from "./client";
+
 const BASE_URL_KEY = "nfogen.apiBaseUrl";
 
 // En dev (`vite dev`) : "/api", proxy vers http://localhost:8000 (vite.config.ts).
@@ -39,8 +41,8 @@ export function setBaseUrl(value: string): void {
 export interface AuthStatus {
   authRequired: boolean;
   authenticated: boolean;
-  /** Le token API partage (NFOGEN_API_TOKEN) peut etre utilise pour se connecter. */
-  tokenLoginEnabled: boolean;
+  /** Compte connecte (null si non connecte ou sans compte nomme). */
+  username: string | null;
   /** Des comptes nommes (NFOGEN_ACCOUNTS_FILE) peuvent etre utilises pour se connecter. */
   accountsLoginEnabled: boolean;
   /** Aucun compte n'existe encore et rien d'autre ne protege l'instance :
@@ -53,34 +55,52 @@ export async function getAuthStatus(): Promise<AuthStatus> {
   const body = (await resp.json()) as {
     auth_required: boolean;
     authenticated: boolean;
-    token_login_enabled: boolean;
+    username: string | null;
     accounts_login_enabled: boolean;
     accounts_bootstrap_available: boolean;
   };
   return {
     authRequired: body.auth_required,
     authenticated: body.authenticated,
-    tokenLoginEnabled: body.token_login_enabled,
+    username: body.username ?? null,
     accountsLoginEnabled: body.accounts_login_enabled,
     accountsBootstrapAvailable: body.accounts_bootstrap_available,
   };
 }
 
-export type LoginCredentials = { token: string } | { username: string; password: string };
+function post<T>(path: string, payload: unknown): Promise<T> {
+  return request<T>(path, { method: "POST", body: JSON.stringify(payload) });
+}
 
-/** Verifie les identifiants auprès du serveur et, si corrects, pose le
- * cookie de session httpOnly (la reponse ne contient jamais de secret). */
-export async function login(credentials: LoginCredentials): Promise<void> {
-  const resp = await fetch(`${getBaseUrl()}/login`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(credentials),
-  });
-  if (!resp.ok) {
-    const body = await resp.json().catch(() => ({}));
-    throw new Error(body.detail || "Connexion refusee.");
-  }
+/** Etape 1 : verifie le mot de passe ; renvoie un challenge a presenter a
+ * l'etape TOTP (code) ou d'enrolement (totp_setup). Aucun cookie pose ici. */
+export function loginPassword(
+  username: string,
+  password: string,
+): Promise<{ step: "totp" | "totp_setup"; challenge: string }> {
+  return post("/login", { username, password });
+}
+
+/** Etape 2 : verifie le code TOTP (ou de secours) ; pose le cookie de session. */
+export async function loginTotp(challenge: string, code: string): Promise<void> {
+  await post("/login/totp", { challenge, code });
+}
+
+/** Enrolement : genere le secret TOTP et le QR code. */
+export async function totpSetup(
+  challenge: string,
+): Promise<{ secret: string; otpauthUri: string; qrDataUri: string }> {
+  const body = await post<{ secret: string; otpauth_uri: string; qr_data_uri: string }>(
+    "/login/totp/setup",
+    { challenge },
+  );
+  return { secret: body.secret, otpauthUri: body.otpauth_uri, qrDataUri: body.qr_data_uri };
+}
+
+/** Enrolement : confirme le premier code ; pose le cookie et renvoie les codes de secours. */
+export async function totpConfirm(challenge: string, code: string): Promise<string[]> {
+  const body = await post<{ recovery_codes: string[] }>("/login/totp/confirm", { challenge, code });
+  return body.recovery_codes;
 }
 
 export async function logout(): Promise<void> {
