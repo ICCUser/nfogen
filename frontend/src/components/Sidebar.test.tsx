@@ -2,12 +2,15 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../api/settings", () => ({ logout: vi.fn() }));
 vi.mock("../api/client", () => ({
   getTasks: vi.fn(),
 }));
 
 import { getTasks } from "../api/client";
 import type { Task } from "../api/types";
+import userEvent from "@testing-library/user-event";
+import { logout } from "../api/settings";
 import Sidebar from "./Sidebar";
 
 function task(id: string, state: Task["state"]): Task {
@@ -91,5 +94,29 @@ describe("Sidebar", () => {
     await waitFor(() => expect(getTasks).toHaveBeenCalled());
     expect(screen.getByRole("link", { name: /Tâches/i })).toBeInTheDocument();
     expect(screen.queryByTestId("tasks-count")).not.toBeInTheDocument();
+  });
+});
+
+describe("Sidebar — déconnexion", () => {
+  it("n'affiche pas « Se déconnecter » sans session à fermer", () => {
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: "Se déconnecter" })).not.toBeInTheDocument();
+  });
+
+  it("« Se déconnecter » appelle logout puis prévient l'appelant", async () => {
+    vi.mocked(logout).mockResolvedValue();
+    const onLoggedOut = vi.fn();
+    render(
+      <MemoryRouter>
+        <Sidebar canLogout onLoggedOut={onLoggedOut} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Se déconnecter" }));
+    await waitFor(() => expect(logout).toHaveBeenCalled());
+    await waitFor(() => expect(onLoggedOut).toHaveBeenCalled());
   });
 });

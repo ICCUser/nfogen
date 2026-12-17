@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,12 +9,30 @@ vi.mock("./api/client", () => ({
   gapscanStatus: vi.fn(),
   libraryResults: vi.fn(),
   getTasks: vi.fn(),
+  UNAUTHORIZED_EVENT: "nfogen:unauthorized",
+  createAccount: vi.fn(),
 }));
 
+vi.mock("./api/settings", () => ({
+  getAuthStatus: vi.fn(),
+  getBaseUrl: vi.fn(() => "/api"),
+  setBaseUrl: vi.fn(),
+  loginPassword: vi.fn(),
+  loginTotp: vi.fn(),
+  totpSetup: vi.fn(),
+  totpConfirm: vi.fn(),
+  logout: vi.fn(),
+}));
+
+import { getAuthStatus, logout } from "./api/settings";
 import { gapscanConfig, gapscanStatus, getTasks, libraryResults, listAllProfiles, readManagedProfile } from "./api/client";
 import App from "./App";
 
 beforeEach(() => {
+  vi.mocked(getAuthStatus).mockResolvedValue({
+    authRequired: false, authenticated: false, username: null,
+    accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+  });
   vi.mocked(listAllProfiles).mockResolvedValue({ c411: ["video"] });
   vi.mocked(readManagedProfile).mockResolvedValue({
     name: "c411", rules: { tracker: { display_name: "C411" } }, templates: {},
@@ -80,5 +98,74 @@ describe("App", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole("heading", { name: "Tâches", level: 1 })).toBeInTheDocument();
+  });
+
+  it("non connecté : seul l'écran de connexion s'affiche", async () => {
+    vi.mocked(getAuthStatus).mockResolvedValue({
+      authRequired: true, authenticated: false, username: null,
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+    });
+    render(
+      <MemoryRouter initialEntries={["/library"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("button", { name: "Continuer" })).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /profil actif/i })).not.toBeInTheDocument();
+  });
+
+  it("serveur injoignable : écran de connexion avec l'URL de l'API", async () => {
+    vi.mocked(getAuthStatus).mockRejectedValue(new Error("down"));
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText("URL de base de l'API")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("un 401 ramène à l'écran de connexion", async () => {
+    vi.mocked(getAuthStatus).mockResolvedValueOnce({
+      authRequired: true, authenticated: true, username: "admin",
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+    });
+    render(
+      <MemoryRouter initialEntries={["/library"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: /Bibliothèque/i })).toBeInTheDocument();
+
+    vi.mocked(getAuthStatus).mockResolvedValue({
+      authRequired: true, authenticated: false, username: null,
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("nfogen:unauthorized"));
+    });
+    expect(await screen.findByRole("button", { name: "Continuer" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Bibliothèque/i })).not.toBeInTheDocument();
+  });
+
+  it("connecté avec auth requise : « Se déconnecter » ferme la session et ramène à la connexion", async () => {
+    vi.mocked(getAuthStatus).mockResolvedValueOnce({
+      authRequired: true, authenticated: true, username: "admin",
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+    });
+    vi.mocked(logout).mockResolvedValue();
+    render(
+      <MemoryRouter initialEntries={["/library"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    vi.mocked(getAuthStatus).mockResolvedValue({
+      authRequired: true, authenticated: false, username: null,
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+    });
+    (await screen.findByRole("button", { name: "Se déconnecter" })).click();
+    await waitFor(() => expect(logout).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "Continuer" })).toBeInTheDocument();
   });
 });

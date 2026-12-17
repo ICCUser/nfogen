@@ -94,6 +94,20 @@ describe("getAuthStatus", () => {
     });
     expect(fetch).toHaveBeenCalledWith("/api/auth/status", { credentials: "include" });
   });
+
+  it("throws ApiError with the HTTP status when the response is not ok", async () => {
+    vi.mocked(fetch).mockResolvedValue(fakeResponse({ detail: "boom" }, { ok: false, status: 502 }));
+
+    await expect(getAuthStatus()).rejects.toMatchObject({ status: 502 });
+    await expect(getAuthStatus()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("throws ApiError with status 0 on a network failure", async () => {
+    vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await expect(getAuthStatus()).rejects.toMatchObject({ status: 0 });
+    await expect(getAuthStatus()).rejects.toBeInstanceOf(ApiError);
+  });
 });
 
 describe("login flow", () => {

@@ -1,7 +1,8 @@
-import { FilePlus, FileText, LayoutDashboard, Library, ListChecks, Send, Settings } from "lucide-react";
+import { FilePlus, LogOut, FileText, LayoutDashboard, Library, ListChecks, Send, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { getTasks } from "../api/client";
+import { logout } from "../api/settings";
 
 /** Rail lateral fixe (icone + libelle) sur desktop, inspire de la suite
  * *arr (Radarr/Sonarr) -- remplace la nav du haut precedente (App.tsx).
@@ -62,7 +63,16 @@ function useTaskCount(): number {
   return count;
 }
 
-export default function Sidebar() {
+/** `canLogout` : l'authentification est exigee et la session ouverte -- le
+ * bouton « Se déconnecter » (rail desktop seulement ; en mobile il reste
+ * dans Réglages) apparait alors. `onLoggedOut` recharge le statut. */
+export default function Sidebar({
+  canLogout = false,
+  onLoggedOut,
+}: {
+  canLogout?: boolean;
+  onLoggedOut?: () => void;
+}) {
   const taskCount = useTaskCount();
   return (
     <nav
@@ -107,6 +117,22 @@ export default function Sidebar() {
           )}
         </NavLink>
       ))}
+      {canLogout && (
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await logout();
+            } finally {
+              onLoggedOut?.();
+            }
+          }}
+          className="mt-auto hidden items-center gap-3 px-4 py-2.5 text-sm text-ink-dim transition-colors hover:bg-surface-2 hover:text-ink md:flex"
+        >
+          <LogOut size={18} aria-hidden="true" />
+          Se déconnecter
+        </button>
+      )}
     </nav>
   );
 }

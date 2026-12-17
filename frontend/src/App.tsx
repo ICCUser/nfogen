@@ -1,6 +1,10 @@
+import { useCallback, useEffect, useState } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
+import { UNAUTHORIZED_EVENT } from "./api/client";
+import { type AuthStatus, getAuthStatus } from "./api/settings";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Sidebar from "./components/Sidebar";
+import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
 import GeneratePage from "./pages/GeneratePage";
 import LibraryPage from "./pages/LibraryPage";
@@ -44,10 +48,10 @@ function ProfileSelect() {
  * `min-width: auto` et s'elargit a la largeur d'un tableau large au lieu
  * de laisser son conteneur `overflow-x-auto` defiler (debordement de
  * toute la page en desktop, audit front 2026-10-14). */
-function AppShell() {
+function AppShell({ canLogout, onLoggedOut }: { canLogout: boolean; onLoggedOut: () => void }) {
   return (
     <div className="flex min-h-screen flex-col bg-bg pb-[calc(4rem+env(safe-area-inset-bottom))] font-sans text-ink md:flex-row md:pb-0">
-      <Sidebar />
+      <Sidebar canLogout={canLogout} onLoggedOut={onLoggedOut} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-end border-b border-line bg-surface px-4 py-3">
           <ProfileSelect />
@@ -76,10 +80,31 @@ function AppShell() {
   );
 }
 
+/** Garde de l'appli : tant que l'authentification est exigee et que la
+ * session n'est pas ouverte (ou que le statut est injoignable), seul l'ecran
+ * de connexion s'affiche -- ni rail ni pages. `undefined` = premier chargement,
+ * `null` = serveur injoignable. Un 401 sur n'importe quel appel
+ * (UNAUTHORIZED_EVENT) recharge le statut. */
 export default function App() {
+  const [status, setStatus] = useState<AuthStatus | null | undefined>(undefined);
+
+  const refresh = useCallback(() => {
+    getAuthStatus().then(setStatus, () => setStatus(null));
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    window.addEventListener(UNAUTHORIZED_EVENT, refresh);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, refresh);
+  }, [refresh]);
+
+  if (status === undefined) return <div className="min-h-screen bg-bg" />;
+  if (status === null || (status.authRequired && !status.authenticated)) {
+    return <LoginPage key={status === null ? "down" : "up"} status={status} onAuthenticated={refresh} />;
+  }
   return (
     <ProfileProvider>
-      <AppShell />
+      <AppShell canLogout={status.authRequired && status.authenticated} onLoggedOut={refresh} />
     </ProfileProvider>
   );
 }

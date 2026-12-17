@@ -7,6 +7,7 @@
 // information"), accessible a tout script s'executant sur la page.
 
 import { request } from "./client";
+import { ApiError } from "./types";
 
 const BASE_URL_KEY = "nfogen.apiBaseUrl";
 
@@ -51,7 +52,13 @@ export interface AuthStatus {
 }
 
 export async function getAuthStatus(): Promise<AuthStatus> {
-  const resp = await fetch(`${getBaseUrl()}/auth/status`, { credentials: "include" });
+  let resp: Response;
+  try {
+    resp = await fetch(`${getBaseUrl()}/auth/status`, { credentials: "include" });
+  } catch {
+    throw new ApiError(0, "Serveur injoignable.");
+  }
+  if (!resp.ok) throw new ApiError(resp.status, resp.statusText || "Réponse inattendue du serveur.");
   const body = (await resp.json()) as {
     auth_required: boolean;
     authenticated: boolean;
