@@ -9,6 +9,16 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Ajouté
+
+- Clés API nommées : création et révocation dans Réglages → Clés API (code
+  TOTP frais requis), clé montrée une seule fois, stockage en SHA-256
+  (`NFOGEN_API_KEYS_FILE`, défaut `api_keys.json` à côté du fichier des
+  comptes), dernière utilisation affichée. Utilisables en
+  `Authorization: Bearer` avec les accès de `NFOGEN_API_TOKEN` (désormais
+  déconseillé), sauf sur la connexion, `/accounts*`, `/account/*` et
+  `/api-keys*`. Supprimer un compte révoque ses clés.
+
 ## [3.0.0] - 2026-12-18
 
 ### Ajouté

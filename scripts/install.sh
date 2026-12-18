@@ -231,6 +231,17 @@ if [[ -n "${ACCOUNTS_FILE}" && -f "${ACCOUNTS_FILE}" ]]; then
     chmod 600 "${ACCOUNTS_FILE}"
 fi
 
+# Fichier des cles API nommees (hachages SHA-256) : meme regle. Sans
+# NFOGEN_API_KEYS_FILE, il se trouve a cote du fichier des comptes.
+API_KEYS_FILE="$(_get_env_var NFOGEN_API_KEYS_FILE "${ENV_FILE}")"
+if [[ -z "${API_KEYS_FILE}" && -n "${ACCOUNTS_FILE}" ]]; then
+    API_KEYS_FILE="$(dirname "${ACCOUNTS_FILE}")/api_keys.json"
+fi
+if [[ -n "${API_KEYS_FILE}" && -f "${API_KEYS_FILE}" ]]; then
+    chown "${SERVICE_USER}:${SERVICE_USER}" "${API_KEYS_FILE}"
+    chmod 600 "${API_KEYS_FILE}"
+fi
+
 if [[ -n "${NFOGEN_DOMAIN}" || -n "${NFOGEN_LOCAL_TLS}" ]]; then
     echo "==> Reverse proxy TLS (Caddy)"
     if ! command -v caddy >/dev/null 2>&1; then

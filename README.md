@@ -331,6 +331,9 @@ uvicorn nfogen.api:app --host 0.0.0.0 --port 8000
 | `DELETE /accounts/{username}` | session | supprime un compte (refusé pour le dernier) |
 | `POST /accounts/{username}/reset-totp` | session + code TOTP frais | réinitialise le TOTP d'un compte |
 | `POST /account/recovery-codes` | session + code TOTP frais | régénère ses codes de secours |
+| `GET /api-keys` | session | liste les clés API nommées (nom, début de clé, créateur, dates) |
+| `POST /api-keys` | session + code TOTP frais | crée une clé API nommée (montrée une seule fois) |
+| `POST /api-keys/{id}/revoke` | session + code TOTP frais | révoque une clé API nommée |
 | `POST /generate` | si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1` | multipart -> NFO |
 | `POST /generate/json` | si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1` | JSON -> NFO |
 | `POST /propose-name` | si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1` | noms de fichiers -> `release_name` |
@@ -341,8 +344,8 @@ uvicorn nfogen.api:app --host 0.0.0.0 --port 8000
 | `GET /profiles/store/{name}/export` | oui | `.zip` du profil |
 | `POST /profiles/store/{name}/import` | oui | dépose un `.zip` |
 
-**"oui"** = `NFOGEN_API_TOKEN` (`Authorization: Bearer <token>`) ou session
-d'un compte nommé (`NFOGEN_ACCOUNTS_FILE`, cookie obtenu après mot de passe
+**"oui"** = `NFOGEN_API_TOKEN` ou clé API nommée (`Authorization: Bearer
+<jeton ou clé nommée>`) ou session d'un compte nommé (`NFOGEN_ACCOUNTS_FILE`, cookie obtenu après mot de passe
 et code TOTP). **"session"** = session web d'un compte uniquement : le token
 n'ouvre pas `/accounts*`. `GET /auth/status` ne renvoie plus
 `token_login_enabled` et ajoute `username`.
@@ -372,6 +375,18 @@ web ni de gérer les comptes (`/accounts*` n'accepte que les sessions).
   codes de secours (code TOTP frais demandé). Réinitialiser son propre TOTP
   déconnecte la session en cours.
 - Supprimer un compte révoque immédiatement ses sessions actives.
+- **Clés API nommées** (appels automatiques, à préférer à
+  `NFOGEN_API_TOKEN`) : Réglages → Clés API, un compte connecté crée ou
+  révoque une clé en donnant un code TOTP frais. La clé (`nfogen_…`) n'est
+  montrée qu'**une seule fois** ; la liste affiche le nom, le début de la
+  clé, le créateur, la date de création et la dernière utilisation (mise à
+  jour au plus toutes les 10 min). Elle s'utilise en
+  `Authorization: Bearer <clé>` avec les mêmes accès que
+  `NFOGEN_API_TOKEN`, mais jamais sur la connexion, `/accounts*`,
+  `/account/*` ni `/api-keys*`. Supprimer un compte révoque toutes les clés
+  qu'il a créées ; réinitialiser son TOTP n'y touche pas. Le fichier des
+  clés est `NFOGEN_API_KEYS_FILE`, ou `api_keys.json` à côté du fichier des
+  comptes ; sans l'un ni l'autre, la fonctionnalité est désactivée.
 - Anti-bruteforce : 5 échecs consécutifs verrouillent le compte 30 s. Le
   décompte est par compte, partagé entre l'étape mot de passe et l'étape
   TOTP ; un mot de passe correct seul ne le remet pas à zéro.
@@ -401,9 +416,10 @@ web ni de gérer les comptes (`/accounts*` n'accepte que les sessions).
 
 | Variable | Effet |
 |---|---|
-| `NFOGEN_API_TOKEN` | Appels automatiques (Bearer) : protège `/profiles/store*` ; ne permet plus la connexion web ni `/accounts*`. N'affecte pas `/generate*` (voir `NFOGEN_REQUIRE_AUTH_FOR_GENERATE`). Absente : tout ouvert. |
+| `NFOGEN_API_TOKEN` | Déconseillé : préférer une clé nommée (`NFOGEN_API_KEYS_FILE`). Appels automatiques (Bearer) : protège `/profiles/store*` ; ne permet plus la connexion web ni `/accounts*`. N'affecte pas `/generate*` (voir `NFOGEN_REQUIRE_AUTH_FOR_GENERATE`). Absente : tout ouvert. |
 | `NFOGEN_WEBHOOK_SECRET` | Mot de passe du webhook Radarr/Sonarr (`/webhooks/radarr`, `/webhooks/sonarr`), généré par `scripts/install.sh`. N'ouvre que ces deux adresses. Absent : webhook désactivé (`503`). |
 | `NFOGEN_ACCOUNTS_FILE` | Comptes nommés (connexion web, mot de passe + TOTP) — voir ci-dessus. |
+| `NFOGEN_API_KEYS_FILE` | Clés API nommées (Réglages → Clés API) : chemin du fichier JSON. Défaut : `api_keys.json` à côté de `NFOGEN_ACCOUNTS_FILE` ; sans l'un ni l'autre, désactivé. |
 | `NFOGEN_REQUIRE_AUTH_FOR_GENERATE` | `1` pour protéger aussi `/generate`, `/generate/json`, `/propose-name`. Désactivé par défaut. |
 | `NFOGEN_CORS_ORIGINS` | Origines cross-origin autorisées, séparées par des virgules. Aucun CORS par défaut. |
 | `NFOGEN_COOKIE_SECURE` | `1` pour cookie `Secure` (HTTPS uniquement). `0` par défaut. |
@@ -421,7 +437,8 @@ curl -H 'Content-Type: application/json' \
      -d '{"category":"game","data":{"title":"X","platform":"PC"}}' \
      http://localhost:8000/generate/json
 
-# Avec NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1, le meme appel exige le token :
+# Avec NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1, le meme appel exige le token
+# (jeton ou cle nommee, dans les deux cas en Bearer) :
 export NFOGEN_API_TOKEN=change-moi
 export NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1
 curl -H "Authorization: Bearer change-moi" \

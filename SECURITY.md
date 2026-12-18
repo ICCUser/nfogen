@@ -59,6 +59,13 @@ role "admin"). Composants sensibles :
   qui exige le mot de passe et se voit tres nettement (429 constants) ;
   un verrou exponentiel est prevu. Passkeys non
   disponibles en HTTP sur IP (prevues avec HTTPS et un nom).
+- **Cles API nommees** : creees et revoquees en session web avec un code
+  TOTP frais, stockees uniquement en SHA-256 (la cle n'est montree qu'une
+  fois), fichier en `0600` ecrit de facon atomique, revocation immediate
+  (fichier relu a chaque appel). Une cle est refusee sur la connexion,
+  `/accounts*`, `/account/*` et `/api-keys*` ; supprimer un compte revoque
+  les cles qu'il a creees. `NFOGEN_API_TOKEN` reste accepte mais est
+  deconseille au profit de ces cles.
 - **Generation ouverte par defaut** : `/generate`, `/generate/json` et
   `/propose-name` ne sont proteges que si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1`
   est defini. Activez-le sur une instance exposee publiquement.
