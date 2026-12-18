@@ -31,7 +31,7 @@ import App from "./App";
 beforeEach(() => {
   vi.mocked(getAuthStatus).mockResolvedValue({
     authRequired: false, authenticated: false, username: null,
-    accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+    accountsLoginEnabled: true, accountsBootstrapAvailable: false, accountsExist: true,
   });
   vi.mocked(listAllProfiles).mockResolvedValue({ c411: ["video"] });
   vi.mocked(readManagedProfile).mockResolvedValue({
@@ -103,7 +103,7 @@ describe("App", () => {
   it("non connecté : seul l'écran de connexion s'affiche", async () => {
     vi.mocked(getAuthStatus).mockResolvedValue({
       authRequired: true, authenticated: false, username: null,
-      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false, accountsExist: true,
     });
     render(
       <MemoryRouter initialEntries={["/library"]}>
@@ -129,7 +129,7 @@ describe("App", () => {
   it("un 401 ramène à l'écran de connexion", async () => {
     vi.mocked(getAuthStatus).mockResolvedValueOnce({
       authRequired: true, authenticated: true, username: "admin",
-      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false, accountsExist: true,
     });
     render(
       <MemoryRouter initialEntries={["/library"]}>
@@ -140,7 +140,7 @@ describe("App", () => {
 
     vi.mocked(getAuthStatus).mockResolvedValue({
       authRequired: true, authenticated: false, username: null,
-      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false, accountsExist: true,
     });
     act(() => {
       window.dispatchEvent(new Event("nfogen:unauthorized"));
@@ -152,7 +152,7 @@ describe("App", () => {
   it("connecté avec auth requise : « Se déconnecter » ferme la session et ramène à la connexion", async () => {
     vi.mocked(getAuthStatus).mockResolvedValueOnce({
       authRequired: true, authenticated: true, username: "admin",
-      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false, accountsExist: true,
     });
     vi.mocked(logout).mockResolvedValue();
     render(
@@ -162,7 +162,7 @@ describe("App", () => {
     );
     vi.mocked(getAuthStatus).mockResolvedValue({
       authRequired: true, authenticated: false, username: null,
-      accountsLoginEnabled: true, accountsBootstrapAvailable: false,
+      accountsLoginEnabled: true, accountsBootstrapAvailable: false, accountsExist: true,
     });
     (await screen.findByRole("button", { name: "Se déconnecter" })).click();
     await waitFor(() => expect(logout).toHaveBeenCalled());

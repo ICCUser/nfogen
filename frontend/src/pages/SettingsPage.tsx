@@ -8,6 +8,7 @@ import {
   listAccounts,
   regenerateRecoveryCodes,
   resetTotp,
+  UNAUTHORIZED_EVENT,
 } from "../api/client";
 import { getAuthStatus, getBaseUrl, logout, setBaseUrl } from "../api/settings";
 import { ApiError } from "../api/types";
@@ -203,7 +204,13 @@ export default function SettingsPage() {
         setPending(null);
       }
     } catch (e) {
-      setVerifyError(e instanceof ApiError ? e.message : "Erreur inattendue.");
+      setVerifyError(
+        e instanceof ApiError && e.status === 403
+          ? "Code refusé : attendez le code suivant de votre application (un code ne sert qu'une fois)."
+          : e instanceof ApiError
+            ? e.message
+            : "Erreur inattendue.",
+      );
     } finally {
       setVerifyBusy(false);
     }
@@ -213,8 +220,10 @@ export default function SettingsPage() {
     setBusy(true);
     try {
       await logout();
-      refreshAuthStatus();
     } finally {
+      // Prevenir App : elle recharge le statut et ramene a l'ecran de connexion.
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      refreshAuthStatus();
       setBusy(false);
     }
   }
@@ -286,7 +295,7 @@ export default function SettingsPage() {
           <h2 className="font-display text-lg font-semibold text-ink">Comptes administrateurs</h2>
           <p className="text-sm text-ink-dim">
             Tous les comptes ont les mêmes droits — l'intérêt est de pouvoir révoquer un accès
-            précis sans changer le secret des autres.
+            précis sans toucher aux autres.
           </p>
 
           {accountsError && <p className="text-sm text-crit">{accountsError}</p>}

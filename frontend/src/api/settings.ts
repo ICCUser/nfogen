@@ -49,6 +49,8 @@ export interface AuthStatus {
   /** Aucun compte n'existe encore et rien d'autre ne protege l'instance :
    * le tout premier compte peut etre cree sans etre connecte. */
   accountsBootstrapAvailable: boolean;
+  /** Au moins un compte nomme existe (sans en connaitre les noms). */
+  accountsExist: boolean;
 }
 
 export async function getAuthStatus(): Promise<AuthStatus> {
@@ -65,6 +67,7 @@ export async function getAuthStatus(): Promise<AuthStatus> {
     username: string | null;
     accounts_login_enabled: boolean;
     accounts_bootstrap_available: boolean;
+    accounts_exist: boolean;
   };
   return {
     authRequired: body.auth_required,
@@ -72,6 +75,7 @@ export async function getAuthStatus(): Promise<AuthStatus> {
     username: body.username ?? null,
     accountsLoginEnabled: body.accounts_login_enabled,
     accountsBootstrapAvailable: body.accounts_bootstrap_available,
+    accountsExist: body.accounts_exist,
   };
 }
 

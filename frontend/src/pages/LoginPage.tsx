@@ -59,6 +59,11 @@ function ErrorLine({ message }: { message: string | null }) {
   );
 }
 
+/** Garde uniquement les chiffres (un code colle « 123 456 » reste entier), 6 au plus. */
+function digitsOnly(value: string): string {
+  return value.replace(/\D/g, "").slice(0, 6);
+}
+
 function chunk4(secret: string): string {
   return secret.replace(/\s+/g, "").replace(/(.{4})/g, "$1 ").trim();
 }
@@ -212,6 +217,20 @@ export default function LoginPage({
     );
   }
 
+  // Fichier de comptes defini, token defini (pas d'amorcage), mais aucun compte.
+  if (!status.accountsExist && !status.accountsBootstrapAvailable) {
+    return (
+      <Card subtitle="Connexion">
+        <p className="mb-2 text-sm font-semibold text-ink">Aucun compte n'existe encore</p>
+        <p className="text-[13px] leading-snug text-ink-dim">
+          Créez le premier compte sur le serveur avec la commande{" "}
+          <code className="font-mono text-accent">nfogen accounts create &lt;identifiant&gt;</code>{" "}
+          (à lancer sous l'utilisateur du service, voir le README), puis rechargez cette page.
+        </p>
+      </Card>
+    );
+  }
+
   // --- Etapes ---------------------------------------------------------------
   if (step === "bootstrap") {
     return (
@@ -260,7 +279,7 @@ export default function LoginPage({
                 Saisissez l'un de vos codes de secours (usage unique).
               </p>
               <label htmlFor="login-recovery" className={LABEL}>Code de secours</label>
-              <input id="login-recovery" className={`${INPUT} font-mono`} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+              <input id="login-recovery" className={`${INPUT} font-mono`} autoComplete="off" autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
             </>
           ) : (
             <>
@@ -269,11 +288,11 @@ export default function LoginPage({
                 Saisissez le code à 6 chiffres affiché par votre appli d'authentification.
               </p>
               <label htmlFor="login-code" className="sr-only">Code de vérification</label>
-              <input id="login-code" className={CODE_INPUT} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} />
+              <input id="login-code" className={CODE_INPUT} inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(digitsOnly(e.target.value))} />
             </>
           )}
           <ErrorLine message={error} />
-          <Button type="submit" variant="primary" className="mt-4 w-full" disabled={busy}>Se connecter</Button>
+          <Button type="submit" variant="primary" className="mt-4 w-full" disabled={busy || !code.trim()}>Se connecter</Button>
         </form>
         <Button
           variant="link"
@@ -299,6 +318,9 @@ export default function LoginPage({
         <p className="mb-3 text-[13px] leading-snug text-ink-dim">
           Scannez ce QR code avec votre appli (Aegis, Google Authenticator, 2FAS…), puis saisissez le premier code.
         </p>
+        <p className="mb-3 text-xs leading-snug text-ink-faint">
+          Si vous recommencez, supprimez d'abord l'entrée déjà scannée dans votre application.
+        </p>
         {setup ? (
           <>
             <img src={setup.qrDataUri} alt="QR code à scanner" className="mx-auto mb-2.5 h-36 w-36 rounded-lg bg-white p-2" />
@@ -311,9 +333,9 @@ export default function LoginPage({
         )}
         <form onSubmit={submitSetup}>
           <label htmlFor="login-first-code" className={LABEL}>Premier code</label>
-          <input id="login-first-code" className={CODE_INPUT} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} />
+          <input id="login-first-code" className={CODE_INPUT} inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(digitsOnly(e.target.value))} />
           <ErrorLine message={error} />
-          <Button type="submit" variant="primary" className="mt-4 w-full" disabled={busy || !setup}>Activer</Button>
+          <Button type="submit" variant="primary" className="mt-4 w-full" disabled={busy || !setup || !code.trim()}>Activer</Button>
         </form>
         <Button variant="link-muted" className="mt-3 block w-full text-center text-[13px]" onClick={() => goPassword(null)}>
           ← Changer de compte

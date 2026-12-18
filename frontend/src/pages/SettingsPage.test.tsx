@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +8,7 @@ import { ApiError } from "../api/types";
 import type { GapscanConfig } from "../api/types";
 
 vi.mock("../api/client", () => ({
+  UNAUTHORIZED_EVENT: "nfogen:unauthorized",
   createAccount: vi.fn(),
   deleteAccount: vi.fn(),
   listAccounts: vi.fn(),
@@ -32,7 +33,7 @@ import {
   regenerateRecoveryCodes,
   resetTotp,
 } from "../api/client";
-import { getAuthStatus } from "../api/settings";
+import { getAuthStatus, logout } from "../api/settings";
 
 const UNAUTHENTICATED = {
   authRequired: true,
@@ -40,6 +41,7 @@ const UNAUTHENTICATED = {
   username: null,
   accountsLoginEnabled: false,
   accountsBootstrapAvailable: false,
+  accountsExist: true,
 };
 
 const CONFIGURED: GapscanConfig = {
@@ -95,6 +97,7 @@ const AUTHENTICATED = {
   username: "alice",
   accountsLoginEnabled: true,
   accountsBootstrapAvailable: false,
+  accountsExist: true,
 };
 
 describe("SettingsPage - comptes", () => {
@@ -151,7 +154,33 @@ describe("SettingsPage - comptes", () => {
     await user.type(screen.getByLabelText("Code de vérification"), "000000");
     await user.click(screen.getByRole("button", { name: "Confirmer" }));
 
-    expect(await screen.findByText("Code de vérification invalide.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Code refusé : attendez le code suivant de votre application (un code ne sert qu'une fois).",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("« Se déconnecter » prévient l'application pour revenir à l'écran de connexion", async () => {
+    const user = userEvent.setup();
+    vi.mocked(logout).mockResolvedValue();
+    const onUnauthorized = vi.fn();
+    window.addEventListener("nfogen:unauthorized", onUnauthorized);
+    try {
+      renderPage();
+      await screen.findByText("alice");
+      await user.click(screen.getByRole("button", { name: "Se déconnecter" }));
+      await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+      expect(logout).toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("nfogen:unauthorized", onUnauthorized);
+    }
+  });
+
+  it("n'évoque plus de secret partagé entre comptes", async () => {
+    renderPage();
+    await screen.findByText("alice");
+    expect(screen.queryByText(/secret des autres/)).not.toBeInTheDocument();
   });
 
   it("régénère et affiche les codes de secours", async () => {

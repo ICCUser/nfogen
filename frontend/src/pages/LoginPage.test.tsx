@@ -24,6 +24,7 @@ const STATUS: AuthStatus = {
   username: null,
   accountsLoginEnabled: true,
   accountsBootstrapAvailable: false,
+  accountsExist: true,
 };
 
 const EXPIRED = "Étape de connexion expirée, recommencez.";
@@ -53,7 +54,7 @@ describe("LoginPage", () => {
     const code = await screen.findByLabelText("Code de vérification");
     expect(code).toHaveAttribute("inputmode", "numeric");
     expect(code).toHaveAttribute("autocomplete", "one-time-code");
-    expect(code).toHaveAttribute("maxlength", "6");
+    expect(code).toHaveFocus();
     await user.type(code, "482913");
     await user.click(screen.getByRole("button", { name: "Se connecter" }));
 
@@ -169,6 +170,50 @@ describe("LoginPage", () => {
     expect(screen.getByText(/Aucune connexion web possible sans NFOGEN_ACCOUNTS_FILE/)).toBeInTheDocument();
     expect(screen.getByText(/nfogen accounts create/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continuer" })).not.toBeInTheDocument();
+  });
+
+  it("compte absent malgré le fichier : indique la commande au lieu d'un formulaire inutile", () => {
+    render(<LoginPage status={{ ...STATUS, accountsExist: false }} onAuthenticated={vi.fn()} />);
+    expect(screen.getByText(/Aucun compte n'existe encore/)).toBeInTheDocument();
+    expect(screen.getByText(/nfogen accounts create/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continuer" })).not.toBeInTheDocument();
+  });
+
+  it("code collé « 123 456 » : espaces retirés, rien n'est tronqué", async () => {
+    vi.mocked(loginPassword).mockResolvedValue({ step: "totp", challenge: "ch7" });
+    vi.mocked(loginTotp).mockResolvedValue();
+    const user = userEvent.setup();
+    render(<LoginPage status={STATUS} onAuthenticated={vi.fn()} />);
+
+    await fillPassword(user);
+    const code = await screen.findByLabelText("Code de vérification");
+    const submit = screen.getByRole("button", { name: "Se connecter" });
+    expect(submit).toBeDisabled();
+    await user.click(code);
+    await user.paste("123 456");
+    expect(code).toHaveValue("123456");
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    await waitFor(() => expect(loginTotp).toHaveBeenCalledWith("ch7", "123456"));
+  });
+
+  it("enrôlement : champ du premier code focalisé, bouton inactif tant qu'il est vide, rappel de supprimer l'entrée scannée", async () => {
+    vi.mocked(loginPassword).mockResolvedValue({ step: "totp_setup", challenge: "ch8" });
+    vi.mocked(totpSetup).mockResolvedValue({ secret: "ABCD", otpauthUri: "o", qrDataUri: "data:x" });
+    const user = userEvent.setup();
+    render(<LoginPage status={STATUS} onAuthenticated={vi.fn()} />);
+
+    await fillPassword(user);
+    const field = await screen.findByLabelText("Premier code");
+    expect(field).toHaveFocus();
+    await screen.findByAltText("QR code à scanner");
+    expect(screen.getByRole("button", { name: "Activer" })).toBeDisabled();
+    expect(
+      screen.getByText("Si vous recommencez, supprimez d'abord l'entrée déjà scannée dans votre application."),
+    ).toBeInTheDocument();
+    await user.type(field, "12a3 456");
+    expect(field).toHaveValue("123456");
+    expect(screen.getByRole("button", { name: "Activer" })).toBeEnabled();
   });
 
   it("serveur injoignable : URL modifiable et Réessayer", async () => {

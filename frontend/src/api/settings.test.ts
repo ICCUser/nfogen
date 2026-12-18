@@ -80,6 +80,7 @@ describe("getAuthStatus", () => {
         username: "alice",
         accounts_login_enabled: false,
         accounts_bootstrap_available: true,
+        accounts_exist: true,
       }),
     );
 
@@ -91,6 +92,7 @@ describe("getAuthStatus", () => {
       username: "alice",
       accountsLoginEnabled: false,
       accountsBootstrapAvailable: true,
+      accountsExist: true,
     });
     expect(fetch).toHaveBeenCalledWith("/api/auth/status", { credentials: "include" });
   });

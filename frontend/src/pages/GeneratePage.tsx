@@ -301,7 +301,7 @@ export default function GeneratePage() {
 
       {proposalUnavailable && (
         <div role="alert" className="rounded-md border border-crit bg-crit-bg px-4 py-3 text-sm text-crit">
-          Proposition de nom indisponible : {proposalUnavailable} (vérifiez le token API dans Réglages).
+          Proposition de nom indisponible : {proposalUnavailable} (reconnectez-vous : votre session a peut-être expiré).
         </div>
       )}
 
