@@ -80,6 +80,22 @@ describe("ApiKeysSection", () => {
     expect(revokeApiKey).toHaveBeenCalledWith("ab12", "654321");
   });
 
+  it("revoquer une autre cle ne efface pas le secret fraichement cree", async () => {
+    state({ keys: [KEY] });
+    vi.mocked(createApiKey).mockResolvedValue({ key: KEY, secret: "nfogen_SECRET_VALUE" });
+    render(<ApiKeysSection currentUser="alice" />);
+    await userEvent.type(await screen.findByLabelText("Nom de la clé"), "Sonarr");
+    await userEvent.click(screen.getByRole("button", { name: "Créer" }));
+    await userEvent.type(screen.getByLabelText("Code de vérification"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmer" }));
+    expect(await screen.findByText("nfogen_SECRET_VALUE")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Révoquer" }));
+    await userEvent.click(screen.getByRole("button", { name: "Oui, révoquer" }));
+    expect(screen.getByText(/Révocation de la clé/)).toBeInTheDocument();
+    expect(screen.getByText("nfogen_SECRET_VALUE")).toBeInTheDocument();
+  });
+
   it("403 : message attendez le code suivant", async () => {
     state();
     vi.mocked(createApiKey).mockRejectedValue(new ApiError(403, "Code invalide"));

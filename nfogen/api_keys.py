@@ -68,7 +68,10 @@ def _load() -> dict[str, dict]:
     path = _path()
     if not path.is_file():
         return {}
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    if not text.strip():
+        return {}
+    raw = json.loads(text)
     return raw if isinstance(raw, dict) else {}
 
 

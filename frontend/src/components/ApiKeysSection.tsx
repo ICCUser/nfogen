@@ -43,9 +43,11 @@ export default function ApiKeysSection({ currentUser }: { currentUser: string | 
     setPending(action);
     setCode("");
     setCodeError(null);
-    setSecret(null);
-    setCopied(false);
-    setCopyError(null);
+    if (action.kind === "create") {
+      setSecret(null);
+      setCopied(false);
+      setCopyError(null);
+    }
   }
 
   async function handleVerified() {

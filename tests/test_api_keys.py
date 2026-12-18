@@ -132,6 +132,14 @@ def test_missing_or_empty_file_lists_nothing(keys_file):
     assert api_keys.list_keys() == []
 
 
+@pytest.mark.parametrize("content", ["", "  \n\t\n"])
+def test_blank_file_lists_nothing_and_accepts_create(keys_file, content):
+    keys_file.write_text(content, encoding="utf-8")
+    assert api_keys.list_keys() == []
+    api_keys.create_key("apres-touch", "admin")
+    assert [k["name"] for k in api_keys.list_keys()] == ["apres-touch"]
+
+
 def test_reads_flat_file_written_by_hand(keys_file):
     secret = "nfogen_" + "a" * 43
     keys_file.write_text(json.dumps({"ab12cd34": {
