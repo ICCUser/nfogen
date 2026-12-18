@@ -169,6 +169,64 @@ export function deleteAccount(username: string): Promise<void> {
   return request(`/accounts/${encodeURIComponent(username)}`, { method: "DELETE" });
 }
 
+export interface ApiKeyInfo {
+  id: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  createdBy: string;
+  lastUsedAt: string | null;
+}
+
+export interface ApiKeysState {
+  configured: boolean;
+  keys: ApiKeyInfo[];
+  envToken: boolean;
+}
+
+interface ApiKeyRow {
+  id: string;
+  name: string;
+  prefix: string;
+  created_at: string;
+  created_by: string;
+  last_used_at: string | null;
+}
+
+function toApiKeyInfo(r: ApiKeyRow): ApiKeyInfo {
+  return {
+    id: r.id,
+    name: r.name,
+    prefix: r.prefix,
+    createdAt: r.created_at,
+    createdBy: r.created_by,
+    lastUsedAt: r.last_used_at,
+  };
+}
+
+/** Cles API nommees (routes reservees aux sessions de compte). */
+export async function listApiKeys(): Promise<ApiKeysState> {
+  const body = await request<{ configured: boolean; keys: ApiKeyRow[]; env_token: boolean }>("/api-keys");
+  return { configured: body.configured, keys: body.keys.map(toApiKeyInfo), envToken: body.env_token };
+}
+
+/** Cree une cle (exige un code TOTP frais). Le secret n'est renvoye qu'ici. */
+export async function createApiKey(name: string, code: string): Promise<{ key: ApiKeyInfo; secret: string }> {
+  const body = await request<{ key: ApiKeyRow; secret: string }>("/api-keys", {
+    method: "POST",
+    body: JSON.stringify({ name, code }),
+  });
+  return { key: toApiKeyInfo(body.key), secret: body.secret };
+}
+
+/** Revoque une cle (exige un code TOTP frais). */
+export function revokeApiKey(id: string, code: string): Promise<void> {
+  return request(`/api-keys/${encodeURIComponent(id)}/revoke`, {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
 // --------------------------------------------------------------------------- //
 // Proposition de nom (noms de fichiers seuls, aucun upload)
 // --------------------------------------------------------------------------- //

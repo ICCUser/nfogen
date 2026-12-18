@@ -19,6 +19,7 @@ import Button from "../components/Button";
 import ConfirmButton from "../components/ConfirmButton";
 import AppearancePicker from "../components/AppearancePicker";
 import RecoveryCodes from "../components/RecoveryCodes";
+import ApiKeysSection from "../components/ApiKeysSection";
 
 export default function SettingsPage() {
   const [baseUrl, setBaseUrlState] = useState(getBaseUrl());
@@ -414,6 +415,8 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      {authenticated && accountsLoginEnabled && <ApiKeysSection currentUser={currentUser} />}
 
       <div className="space-y-3 border-t border-line pt-4">
         <div className="rounded-md border border-line bg-surface">

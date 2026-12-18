@@ -12,6 +12,7 @@ vi.mock("../api/client", () => ({
   createAccount: vi.fn(),
   deleteAccount: vi.fn(),
   listAccounts: vi.fn(),
+  listApiKeys: vi.fn(),
   resetTotp: vi.fn(),
   regenerateRecoveryCodes: vi.fn(),
   listAllProfiles: vi.fn(),
@@ -29,6 +30,7 @@ import {
   gapscanConfigWrite,
   listAccounts,
   listAllProfiles,
+  listApiKeys,
   readManagedProfile,
   regenerateRecoveryCodes,
   resetTotp,
@@ -77,6 +79,7 @@ beforeEach(() => {
     name: "c411", rules: { tracker: { display_name: "C411" } }, templates: {},
   });
   vi.mocked(gapscanConfig).mockResolvedValue(CONFIGURED);
+  vi.mocked(listApiKeys).mockResolvedValue({ configured: false, keys: [], envToken: false });
   vi.mocked(getAuthStatus).mockResolvedValue(UNAUTHENTICATED);
 });
 

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  createApiKey,
+  listApiKeys,
+  revokeApiKey,
   cancelCommitJob,
   commitJobStatus,
   deleteManagedProfile,
@@ -669,5 +672,45 @@ describe("clearGapscanLog", () => {
     const [url, init] = vi.mocked(fetch).mock.calls[0];
     expect(url).toContain("/gapscan/status/clear-log");
     expect((init as RequestInit).method).toBe("POST");
+  });
+});
+
+describe("cles API", () => {
+  it("listApiKeys convertit snake_case en camelCase", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({
+      configured: true,
+      env_token: true,
+      keys: [{ id: "ab12", name: "Radarr", prefix: "nfogen_AbCdE", created_at: "2026-01-01T00:00:00+00:00", created_by: "alice", last_used_at: null }],
+    }));
+    const state = await listApiKeys();
+    expect(state).toEqual({
+      configured: true,
+      envToken: true,
+      keys: [{ id: "ab12", name: "Radarr", prefix: "nfogen_AbCdE", createdAt: "2026-01-01T00:00:00+00:00", createdBy: "alice", lastUsedAt: null }],
+    });
+    expect(vi.mocked(fetch).mock.calls[0][0]).toContain("/api-keys");
+  });
+
+  it("createApiKey POST /api-keys avec nom et code", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({
+      key: { id: "ab12", name: "Radarr", prefix: "nfogen_AbCdE", created_at: "2026-01-01T00:00:00+00:00", created_by: "alice", last_used_at: null },
+      secret: "nfogen_secret",
+    }));
+    const res = await createApiKey("Radarr", "123456");
+    expect(res.secret).toBe("nfogen_secret");
+    expect(res.key.createdBy).toBe("alice");
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toContain("/api-keys");
+    expect((init as RequestInit).method).toBe("POST");
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ name: "Radarr", code: "123456" });
+  });
+
+  it("revokeApiKey POST /api-keys/{id}/revoke", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ status: "ok" }));
+    await revokeApiKey("ab12", "123456");
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toContain("/api-keys/ab12/revoke");
+    expect((init as RequestInit).method).toBe("POST");
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ code: "123456" });
   });
 });
