@@ -9,8 +9,14 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+## [3.0.0] - 2026-12-18
+
 ### Ajouté
 
+- Logo NFOGen.nfo : favicon, icône mobile, titre d'onglet et marque dans
+  la barre latérale.
+- 5 thèmes de couleur, chacun en clair, sombre ou suivant le système,
+  choisis en direct dans Réglages et mémorisés dans le navigateur.
 - Connexion web par compte nommé avec TOTP obligatoire : identifiant et mot
   de passe, puis code de l'application d'authentification ; enrôlement
   forcé au premier passage avec 8 codes de secours. Réglages : état TOTP
@@ -43,6 +49,12 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
   si l'encadrement ne tranche pas). « Analyser » et la mise en scène d'un
   upload font toujours l'analyse complète. Sur un partage réseau lent, la
   file de fond avance plusieurs fois plus vite.
+
+### Sécurité
+
+- Vite 8.3.4 -> 8.4.4 (GHSA-p4f5-76q4-ffq7 : exécution de code à distance
+  via le serveur de développement exposé au réseau ; outil de dev
+  seulement, l'instance en service n'était pas concernée).
 
 ## [2.4.0] - 2026-12-12
 
