@@ -9,6 +9,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+## [3.1.0] - 2026-12-18
+
 ### Ajouté
 
 - Clés API nommées : création et révocation dans Réglages → Clés API (code
