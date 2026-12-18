@@ -195,7 +195,7 @@ def _challenge_expired(challenge: _Challenge, now: float) -> bool:
 def _drop_challenges(username: str) -> None:
     for challenge_id, challenge in list(_CHALLENGES.items()):
         if challenge.username == username:
-            del _CHALLENGES[challenge_id]
+            _CHALLENGES.pop(challenge_id, None)
 
 
 class _LoginAttempts(NamedTuple):
@@ -225,9 +225,12 @@ def _sweep_stale_entries() -> None:
     for session_id, session in list(_SESSIONS.items()):
         if _session_expired(session, now):
             del _SESSIONS[session_id]
-    for challenge_id, challenge in list(_CHALLENGES.items()):
-        if _challenge_expired(challenge, now):
-            del _CHALLENGES[challenge_id]
+    # Sous le verrou : ne pas retirer un challenge qu'une verification TOTP en
+    # cours tient (le code serait consomme sans qu'aucune session soit posee).
+    with _CHALLENGES_LOCK:
+        for challenge_id, challenge in list(_CHALLENGES.items()):
+            if _challenge_expired(challenge, now):
+                _CHALLENGES.pop(challenge_id, None)
     for key, attempt in list(_LOGIN_ATTEMPTS.items()):
         if now - attempt.last_attempt > _LOGIN_ATTEMPTS_TTL_SECONDS:
             del _LOGIN_ATTEMPTS[key]
@@ -245,6 +248,16 @@ _COOKIE_SAMESITE = os.environ.get("NFOGEN_COOKIE_SAMESITE", "lax")
 
 def _admin_auth_configured() -> bool:
     return _API_TOKEN is not None or accounts.is_configured()
+
+
+def _accounts_exist() -> bool:
+    """Au moins un compte nomme existe (sans en divulguer les noms)."""
+    if not accounts.is_configured():
+        return False
+    try:
+        return bool(accounts.list_accounts())
+    except AccountsError:
+        return False
 
 
 def _accounts_bootstrap_available() -> bool:
@@ -433,7 +446,7 @@ def _get_challenge(challenge_id: str, step: str) -> _Challenge:
     emis pour l'autre etape : un challenge `totp` ne sert jamais a enroler)."""
     challenge = _CHALLENGES.get(challenge_id)
     if challenge is not None and _challenge_expired(challenge, time.monotonic()):
-        del _CHALLENGES[challenge_id]
+        _CHALLENGES.pop(challenge_id, None)
         challenge = None
     if challenge is None or challenge.step != step:
         raise HTTPException(status_code=401, detail=_CHALLENGE_EXPIRED_DETAIL)
@@ -506,7 +519,7 @@ def login_totp(req: TotpLoginRequest, response: Response) -> dict[str, str]:
         if not accounts.verify_second_factor(challenge.username, req.code):
             _record_login_failure(key)
             raise HTTPException(status_code=401, detail=_BAD_CODE_DETAIL)
-        del _CHALLENGES[req.challenge]
+        _CHALLENGES.pop(req.challenge, None)
         _record_login_success(key)
         _open_session(response, challenge.username)
     return {"status": "ok"}
@@ -544,7 +557,7 @@ def login_totp_confirm(req: TotpLoginRequest, response: Response) -> dict[str, l
         if codes is None:
             _record_login_failure(key)
             raise HTTPException(status_code=401, detail=_BAD_CODE_DETAIL)
-        del _CHALLENGES[req.challenge]
+        _CHALLENGES.pop(req.challenge, None)
         _record_login_success(key)
         _open_session(response, challenge.username)
     return {"recovery_codes": codes}
@@ -574,6 +587,7 @@ def auth_status(
         "username": username,
         "accounts_login_enabled": accounts.is_configured(),
         "accounts_bootstrap_available": _accounts_bootstrap_available(),
+        "accounts_exist": _accounts_exist(),
     }
 
 

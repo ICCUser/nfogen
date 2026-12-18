@@ -267,3 +267,11 @@ def test_provisioning_uri_and_qr():
     assert uri.startswith("otpauth://totp/NFOGen.nfo:alice?")
     assert "issuer=NFOGen.nfo" in uri
     assert qr.startswith("data:image/svg+xml")
+
+
+def test_totp_code_with_spaces_is_accepted(clock):
+    secret, _ = _enrolled(clock)
+    clock["now"] += 30
+    code = _code(secret, clock["now"])
+    assert accounts.verify_second_factor("alice", f" {code[:3]} {code[3:]} ") is True
+

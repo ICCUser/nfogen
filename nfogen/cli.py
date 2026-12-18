@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -188,12 +189,29 @@ def _accounts(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="nfogen accounts", description="Gestion des comptes de l'interface web."
     )
+    parser.add_argument(
+        "--allow-root",
+        action="store_true",
+        help="Autorise l'execution en root (deconseille : le fichier des comptes "
+        "deviendrait illisible pour le service)",
+    )
     sub = parser.add_subparsers(dest="action", required=True)
     p_create = sub.add_parser("create", help="Cree un compte (mot de passe demande)")
     p_create.add_argument("username", metavar="identifiant")
     p_reset = sub.add_parser("reset-totp", help="Reinitialise le TOTP et les codes de secours")
     p_reset.add_argument("username", metavar="identifiant")
     args = parser.parse_args(argv)
+
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        print(
+            "Attention : execute en root, le fichier des comptes serait reecrit "
+            "appartenant a root et le service nfogen ne pourrait plus le lire. "
+            "Lancez la commande avec l'utilisateur du service (sudo -u nfogen ...).",
+            file=sys.stderr,
+        )
+        if not args.allow_root:
+            print("Refus : ajoutez --allow-root pour forcer.", file=sys.stderr)
+            return 1
 
     if not accounts.is_configured():
         print("Erreur : NFOGEN_ACCOUNTS_FILE n'est pas definie.", file=sys.stderr)

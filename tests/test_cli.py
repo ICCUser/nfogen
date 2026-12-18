@@ -222,3 +222,29 @@ def test_cli_accounts_requires_accounts_file(monkeypatch, capsys):
     monkeypatch.delenv("NFOGEN_ACCOUNTS_FILE", raising=False)
     assert cli.main(["accounts", "reset-totp", "alice"]) == 1
     assert "NFOGEN_ACCOUNTS_FILE" in capsys.readouterr().err
+
+
+def test_cli_accounts_refuses_root_without_flag(tmp_path, monkeypatch, capsys):
+    import os
+
+    from nfogen import accounts
+
+    monkeypatch.setenv("NFOGEN_ACCOUNTS_FILE", str(tmp_path / "accounts.json"))
+    monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
+    _feed_passwords(monkeypatch, "motdepasse-solide", "motdepasse-solide")
+    assert cli.main(["accounts", "create", "alice"]) == 1
+    assert "root" in capsys.readouterr().err
+    assert "alice" not in accounts.list_accounts()
+
+
+def test_cli_accounts_root_allowed_with_flag(tmp_path, monkeypatch, capsys):
+    import os
+
+    from nfogen import accounts
+
+    monkeypatch.setenv("NFOGEN_ACCOUNTS_FILE", str(tmp_path / "accounts.json"))
+    monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
+    _feed_passwords(monkeypatch, "motdepasse-solide", "motdepasse-solide")
+    assert cli.main(["accounts", "--allow-root", "create", "alice"]) == 0
+    assert "root" in capsys.readouterr().err
+    assert "alice" in accounts.list_accounts()

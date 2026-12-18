@@ -297,6 +297,7 @@ def test_auth_status_open_when_no_token_configured(reload_api):
         "username": None,
         "accounts_login_enabled": False,
         "accounts_bootstrap_available": False,
+        "accounts_exist": False,
     }
 
 
@@ -310,6 +311,7 @@ def test_auth_status_requires_login_when_token_configured(reload_api):
         "username": None,
         "accounts_login_enabled": False,
         "accounts_bootstrap_available": False,
+        "accounts_exist": False,
     }
 
 
@@ -4322,3 +4324,48 @@ def test_movie_slot_applies_webrip_size(reload_api, monkeypatch):
                    [("F.2020.MULTI.VF2.1080p.WEB-DL.AAC.2.0.x264-X", 1_000_000)], size=9_000_000_000),
     ])
     assert client.get("/gapscan/library").json()["items"][0]["status"] == "beaten"
+
+
+def test_auth_status_accounts_exist_flag(reload_api, tmp_path):
+    mod = reload_api(NFOGEN_API_TOKEN="secret123", NFOGEN_ACCOUNTS_FILE=str(tmp_path / "accounts.json"))
+    client = TestClient(mod.app)
+    body = client.get("/auth/status").json()
+    assert body["accounts_login_enabled"] is True
+    assert body["accounts_exist"] is False
+    mod.accounts.create_account("admin1", "motdepasse1")
+    assert client.get("/auth/status").json()["accounts_exist"] is True
+
+
+def test_sweep_waits_for_challenges_lock(reload_api, tmp_path, monkeypatch):
+    """Le balayage ne doit pas retirer un challenge pendant qu'une verification
+    TOTP le tient (sinon le code serait consomme sans session)."""
+    import threading
+
+    mod = _accounts_api(reload_api, tmp_path)
+    monkeypatch.setattr(mod, "_SWEEP_INTERVAL_SECONDS", -1.0)
+    monkeypatch.setattr(mod, "_last_sweep", 0.0)
+    done = threading.Event()
+    with mod._CHALLENGES_LOCK:
+        thread = threading.Thread(target=lambda: (mod._sweep_stale_entries(), done.set()))
+        thread.start()
+        assert not done.wait(0.3)
+    thread.join(timeout=5)
+    assert done.is_set()
+
+
+def test_login_totp_survives_challenge_removed_during_verification(reload_api, tmp_path, monkeypatch):
+    mod = _accounts_api(reload_api, tmp_path)
+    client = TestClient(mod.app)
+    secret = _login(client, "admin1", "motdepasse1")
+    client.post("/logout")
+    body = client.post("/login", json={"username": "admin1", "password": "motdepasse1"}).json()
+    real = mod.accounts.verify_second_factor
+
+    def vanishing(*args, **kwargs):
+        mod._CHALLENGES.pop(body["challenge"], None)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mod.accounts, "verify_second_factor", vanishing)
+    resp = client.post("/login/totp", json={"challenge": body["challenge"], "code": _fresh_code(secret)})
+    assert resp.status_code == 200
+

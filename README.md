@@ -363,7 +363,8 @@ obligatoire et affiche 8 codes de secours à usage unique. Le token API
 web ni de gérer les comptes (`/accounts*` n'accepte que les sessions).
 
 - Premier compte, avec ou sans `NFOGEN_API_TOKEN` : sur le serveur,
-  `nfogen accounts create <identifiant>` (mot de passe demandé deux fois).
+  `nfogen accounts create <identifiant>` (mot de passe demandé deux fois ;
+  commande complète pour une installation `install.sh` ci-dessous).
   Sans token défini, l'écran de connexion propose aussi l'amorçage, tant que
   rien ne protège l'instance : à faire avant d'exposer l'instance.
 - Réglages → Comptes administrateurs : créer/supprimer des comptes, voir
@@ -374,11 +375,25 @@ web ni de gérer les comptes (`/accounts*` n'accepte que les sessions).
 - Anti-bruteforce : 5 échecs consécutifs verrouillent le compte 30 s. Le
   décompte est par compte, partagé entre l'étape mot de passe et l'étape
   TOTP ; un mot de passe correct seul ne le remet pas à zéro.
-- **Téléphone et codes de secours perdus** : sur le serveur,
-  `nfogen accounts reset-totp <identifiant>`, puis reconnexion et nouvel
-  enrôlement. La commande ne révoque **pas** les sessions web déjà ouvertes
+- **Téléphone et codes de secours perdus** : sur le serveur, réinitialiser
+  le TOTP (commande ci-dessous), puis reconnexion et nouvel enrôlement. La commande ne révoque **pas** les sessions web déjà ouvertes
   (elles vivent dans la mémoire du serveur) : redémarrez nfogen
   (`sudo systemctl restart nfogen`) pour les couper.
+- **Commandes `nfogen accounts` sur une installation `install.sh`** : le
+  service tourne sous l'utilisateur `nfogen`, avec sa configuration dans
+  `/etc/nfogen/nfogen.env` et son venv dans `/opt/nfogen/.venv`. Lancez la
+  commande **sous cet utilisateur**, avec ce fichier chargé :
+
+  ```bash
+  sudo -u nfogen sh -c 'set -a; . /etc/nfogen/nfogen.env; set +a; \
+    /opt/nfogen/.venv/bin/nfogen accounts reset-totp <identifiant>'
+  ```
+
+  (même chose avec `accounts create <identifiant>`). **Ne la lancez pas en
+  root** : le fichier des comptes serait réécrit en 0600 appartenant à
+  root, le service ne pourrait plus le lire et plus aucune connexion
+  n'aboutirait (la CLI refuse d'ailleurs de tourner en root sans
+  `--allow-root`).
 - Passkeys : indisponibles en HTTP simple sur une adresse IP ; prévus quand
   l'instance sera servie en HTTPS avec un nom de domaine.
 

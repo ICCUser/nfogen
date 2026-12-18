@@ -47,8 +47,17 @@ role "admin"). Composants sensibles :
   (`NFOGEN_API_TOKEN`) est reserve aux appels automatiques : il ne permet
   ni la connexion web ni la gestion des comptes (`/accounts*` = sessions
   seulement). Perte du telephone et des codes : `nfogen accounts
-  reset-totp <identifiant>` sur le serveur ; les sessions deja ouvertes
-  ne sont pas revoquees par la CLI (redemarrer nfogen). Passkeys non
+  reset-totp <identifiant>` sur le serveur, sous l'utilisateur du service
+  et avec son environnement (`sudo -u nfogen sh -c 'set -a; .
+  /etc/nfogen/nfogen.env; set +a; /opt/nfogen/.venv/bin/nfogen accounts
+  reset-totp <identifiant>'`), jamais en root (le fichier des comptes
+  deviendrait illisible pour le service) ; les sessions deja ouvertes
+  ne sont pas revoquees par la CLI (redemarrer nfogen). Budget de force
+  brute TOTP : le compteur n'est pas remis a zero par un mot de passe
+  correct, donc une fois verrouille, un essai toutes les 30 s environ
+  (3 codes valides sur 10^6 par essai, soit moins de 1 % par jour), ce
+  qui exige le mot de passe et se voit tres nettement (429 constants) ;
+  un verrou exponentiel est prevu. Passkeys non
   disponibles en HTTP sur IP (prevues avec HTTPS et un nom).
 - **Generation ouverte par defaut** : `/generate`, `/generate/json` et
   `/propose-name` ne sont proteges que si `NFOGEN_REQUIRE_AUTH_FOR_GENERATE=1`
