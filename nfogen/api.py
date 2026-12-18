@@ -5,6 +5,7 @@ Lancer : nfogen serve (ou directement : uvicorn nfogen.api:app --host 0.0.0.0 --
 Variables d'environnement (toutes optionnelles ; details dans README.md) :
     NFOGEN_API_TOKEN                      token partage, Bearer seulement (appels automatiques)
     NFOGEN_ACCOUNTS_FILE                  comptes nommes (connexion web : mot de passe + TOTP)
+    NFOGEN_API_KEYS_FILE                  cles API nommees (Bearer ; defaut : api_keys.json a cote des comptes)
     NFOGEN_REQUIRE_AUTH_FOR_GENERATE       "1" pour proteger aussi /generate*
     NFOGEN_CORS_ORIGINS                   origines cross-origin autorisees
     NFOGEN_MAX_UPLOAD_MB                  plafond de taille d'upload
@@ -24,6 +25,7 @@ Routes :
     POST /login (mot de passe) -> /login/totp, ou /login/totp/setup + /login/totp/confirm (enrolement)
     GET/POST /accounts ; DELETE /accounts/{username} ; POST /accounts/{username}/reset-totp
     POST /account/recovery-codes                          (/accounts* et /account/* : session web seule)
+    GET/POST /api-keys ; POST /api-keys/{id}/revoke       (session web seule, TOTP frais pour creer/revoquer)
     GET/PUT/DELETE /profiles/store/{name} ; /export ; /import
 """
 from __future__ import annotations
@@ -50,8 +52,9 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, accounts, conformity, db, engine, profile_store, slots, task_manager, tracker_pacer
+from . import __version__, accounts, api_keys, conformity, db, engine, profile_store, slots, task_manager, tracker_pacer
 from .accounts import AccountsError
+from .api_keys import ApiKeysError
 from .profile_store import ProfileStoreError
 from .quality import parse_release_name
 from .tracker_pacer import TrackerBusy
@@ -278,6 +281,7 @@ print(
     f"[nfogen] base={_db_path_label} | "
     f"NFOGEN_API_TOKEN={'definie' if _API_TOKEN is not None else 'absente'} | "
     f"NFOGEN_ACCOUNTS_FILE={'definie' if accounts.is_configured() else 'absente'} | "
+    f"cles API={'actives' if api_keys.is_configured() else 'inactives'} | "
     f"NFOGEN_REQUIRE_AUTH_FOR_GENERATE={_REQUIRE_AUTH_FOR_GENERATE} -> "
     f"generation : {'protegee' if _generate_protected else 'ouverte a tous'} | "
     f"gestion de profils : {'protegee' if _store_protected else 'ouverte a tous'}",
@@ -317,16 +321,28 @@ def require_token(
     authorization: Optional[str] = Header(default=None),
     session_cookie: Optional[str] = Cookie(default=None, alias=_SESSION_COOKIE_NAME),
 ) -> None:
-    """Protege une route via `Authorization: Bearer <token>` ou cookie de session."""
+    """Protege une route via `Authorization: Bearer <token ou cle API nommee>`
+    ou cookie de session."""
     _sweep_stale_entries()
     if not _admin_auth_configured():
         return
-    if _API_TOKEN is not None and authorization is not None:
+    if authorization is not None:
         prefix = "Bearer "
         if authorization.startswith(prefix):
             provided = authorization[len(prefix) :]
-            if hmac.compare_digest(provided.encode("utf-8"), _API_TOKEN.encode("utf-8")):
+            if _API_TOKEN is not None and hmac.compare_digest(
+                provided.encode("utf-8"), _API_TOKEN.encode("utf-8")
+            ):
                 return
+            if api_keys.is_configured():
+                key_id = api_keys.verify_key(provided)
+                if key_id is not None:
+                    try:
+                        api_keys.mark_used(key_id)
+                    except Exception:
+                        # last_used_at est informatif : ne jamais refuser une cle valide
+                        logger.warning("Cle API %s : last_used_at non mis a jour", key_id, exc_info=True)
+                    return
     if _touch_session(session_cookie):
         return
     raise HTTPException(status_code=401, detail="Authentification invalide ou manquante.")
@@ -639,6 +655,9 @@ def delete_account_route(username: str, _identity: str = Depends(require_session
     _revoke_sessions(username)
     with _CHALLENGES_LOCK:
         _drop_challenges(username)
+    n = _run_api_keys(api_keys.revoke_keys_created_by, username)
+    if n:
+        logger.info("Compte %s supprimé : %d clé(s) API révoquée(s)", username, n)
     return {"status": "ok"}
 
 
@@ -678,6 +697,54 @@ def regenerate_recovery_codes_route(
     """Nouveaux codes de secours du compte connecte (les anciens sont invalides)."""
     _require_fresh_totp(identity, req.code)
     return {"recovery_codes": _run_accounts(accounts.regenerate_recovery_codes, identity)}
+
+
+def _run_api_keys(fn: Any, *args: Any, **kwargs: Any) -> Any:
+    try:
+        return fn(*args, **kwargs)
+    except ApiKeysError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Clé API introuvable.") from exc
+    except Exception as exc:
+        logger.exception("Erreur inattendue pendant la gestion des cles API")
+        raise HTTPException(status_code=500, detail="Erreur interne du serveur.") from exc
+
+
+@app.get("/api-keys")
+def list_api_keys_route(_identity: str = Depends(require_session)) -> dict[str, Any]:
+    configured = api_keys.is_configured()
+    return {
+        "configured": configured,
+        "keys": _run_api_keys(api_keys.list_keys) if configured else [],
+        "env_token": _API_TOKEN is not None,
+    }
+
+
+class ApiKeyCreateRequest(BaseModel):
+    name: str = ""
+    code: str = ""
+
+
+@app.post("/api-keys")
+def create_api_key_route(
+    req: ApiKeyCreateRequest, identity: str = Depends(require_session)
+) -> dict[str, Any]:
+    """Cree une cle API nommee ; le secret n'est renvoye qu'ici, une seule fois."""
+    _require_fresh_totp(identity, req.code)
+    info, secret = _run_api_keys(api_keys.create_key, req.name, identity)
+    logger.info("Cle API creee : %s (id %s) par %s", info["name"], info["id"], identity)
+    return {"key": info, "secret": secret}
+
+
+@app.post("/api-keys/{key_id}/revoke")
+def revoke_api_key_route(
+    key_id: str, req: FreshCodeRequest, identity: str = Depends(require_session)
+) -> dict[str, str]:
+    _require_fresh_totp(identity, req.code)
+    info = _run_api_keys(api_keys.revoke_key, key_id)
+    logger.info("Cle API revoquee : %s (id %s) par %s", info["name"], info["id"], identity)
+    return {"status": "ok"}
 
 
 def _run_propose(**kwargs: Any) -> Any:

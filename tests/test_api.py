@@ -907,6 +907,189 @@ def test_sensitive_account_routes_require_session(reload_api, tmp_path):
     assert client.post("/account/recovery-codes", json={"code": "123456"}).status_code == 401
 
 
+# --------------------------------------------------------------------------- #
+# Cles API nommees : Bearer a la place du token unique, gerees depuis une
+# session web (routes /api-keys*, TOTP frais pour creer et revoquer).
+# --------------------------------------------------------------------------- #
+def _keys_api(reload_api, tmp_path, **env):
+    settings = {"NFOGEN_API_KEYS_FILE": str(tmp_path / "keys.json")}
+    settings.update(env)
+    return _accounts_api(reload_api, tmp_path, **settings)
+
+
+def _create_key(client, secret: str, name: str = "radarr") -> tuple[dict, str]:
+    resp = client.post("/api-keys", json={"name": name, "code": _fresh_code(secret)})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    return body["key"], body["secret"]
+
+
+def test_named_key_authorizes_token_routes(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path)
+    admin = TestClient(mod.app)
+    secret = _login(admin, "admin1", "motdepasse1")
+    key, key_secret = _create_key(admin, secret)
+    assert key_secret.startswith("nfogen_")
+    assert "hash" not in key
+
+    caller = TestClient(mod.app)
+    assert caller.get("/dashboard").status_code == 401
+    assert caller.get("/dashboard", headers={"Authorization": f"Bearer {key_secret}"}).status_code == 200
+    listed = admin.get("/api-keys").json()["keys"]
+    assert listed[0]["last_used_at"] is not None
+
+
+def test_named_key_works_without_env_token(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path, NFOGEN_API_TOKEN=None)
+    admin = TestClient(mod.app)
+    secret = _login(admin, "admin1", "motdepasse1")
+    _key, key_secret = _create_key(admin, secret)
+
+    caller = TestClient(mod.app)
+    assert caller.get("/dashboard", headers={"Authorization": f"Bearer {key_secret}"}).status_code == 200
+    assert caller.get("/dashboard", headers={"Authorization": "Bearer nfogen_faux"}).status_code == 401
+    assert caller.get("/dashboard").status_code == 401
+
+
+def test_bearer_never_reaches_session_routes(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path)
+    admin = TestClient(mod.app)
+    secret = _login(admin, "admin1", "motdepasse1")
+    key, key_secret = _create_key(admin, secret)
+
+    caller = TestClient(mod.app)
+    for bearer in ("secret123", key_secret):
+        headers = {"Authorization": f"Bearer {bearer}"}
+        assert caller.get("/accounts", headers=headers).status_code == 401
+        assert caller.post(
+            "/accounts", json={"username": "admin2", "password": "autresecret"}, headers=headers
+        ).status_code == 401
+        assert caller.delete("/accounts/x", headers=headers).status_code == 401
+        assert caller.post("/accounts/x/reset-totp", json={"code": "123456"}, headers=headers).status_code == 401
+        assert caller.post("/account/recovery-codes", json={"code": "123456"}, headers=headers).status_code == 401
+        assert caller.get("/api-keys", headers=headers).status_code == 401
+        assert caller.post("/api-keys", json={"name": "x", "code": "123456"}, headers=headers).status_code == 401
+        assert caller.post(
+            f"/api-keys/{key['id']}/revoke", json={"code": "123456"}, headers=headers
+        ).status_code == 401
+    assert len(mod.api_keys.list_keys()) == 1
+
+
+def test_create_and_revoke_need_fresh_totp(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path)
+    admin = TestClient(mod.app)
+    secret = _login(admin, "admin1", "motdepasse1")
+
+    assert admin.post("/api-keys", json={"name": "radarr"}).status_code == 403
+    wrong = admin.post("/api-keys", json={"name": "radarr", "code": _wrong_code(secret)})
+    assert wrong.status_code == 403
+    assert mod.api_keys.list_keys() == []
+
+    code = _fresh_code(secret)
+    ok = admin.post("/api-keys", json={"name": "radarr", "code": code})
+    assert ok.status_code == 200
+    # code deja utilise : refuse
+    assert admin.post("/api-keys", json={"name": "autre", "code": code}).status_code == 403
+    key_secret = ok.json()["secret"]
+    key_id = ok.json()["key"]["id"]
+    caller = TestClient(mod.app)
+    headers = {"Authorization": f"Bearer {key_secret}"}
+    assert caller.get("/dashboard", headers=headers).status_code == 200
+
+    assert admin.post(f"/api-keys/{key_id}/revoke", json={"code": _wrong_code(secret)}).status_code == 403
+    assert caller.get("/dashboard", headers=headers).status_code == 200
+    revoked = admin.post(f"/api-keys/{key_id}/revoke", json={"code": _fresh_code(secret)})
+    assert revoked.status_code == 200
+    assert revoked.json() == {"status": "ok"}
+    assert caller.get("/dashboard", headers=headers).status_code == 401
+
+
+def test_create_empty_name_and_revoke_unknown_id(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path)
+    admin = TestClient(mod.app)
+    secret = _login(admin, "admin1", "motdepasse1")
+
+    empty = admin.post("/api-keys", json={"name": "   ", "code": _fresh_code(secret)})
+    assert empty.status_code == 400
+    unknown = admin.post("/api-keys/inconnu/revoke", json={"code": _fresh_code(secret)})
+    assert unknown.status_code == 404
+
+
+def test_list_hides_hash_and_reports_env_token(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path)
+    admin = TestClient(mod.app)
+    secret = _login(admin, "admin1", "motdepasse1")
+    _create_key(admin, secret)
+    body = admin.get("/api-keys").json()
+    assert body["configured"] is True
+    assert body["env_token"] is True
+    assert len(body["keys"]) == 1
+    assert all("hash" not in k for k in body["keys"])
+    assert "hash" not in admin.get("/api-keys").text
+
+
+
+def test_list_reports_no_env_token(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path, NFOGEN_API_TOKEN=None)
+    admin = TestClient(mod.app)
+    _login(admin, "admin1", "motdepasse1")
+    assert admin.get("/api-keys").json()["env_token"] is False
+
+
+def test_keys_file_defaults_next_to_accounts(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path, NFOGEN_API_KEYS_FILE=None)
+    admin = TestClient(mod.app)
+    secret = _login(admin, "admin1", "motdepasse1")
+    assert admin.get("/api-keys").json()["configured"] is True
+    _create_key(admin, secret)
+    assert (tmp_path / "api_keys.json").is_file()
+
+
+def test_delete_account_revokes_its_keys(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path)
+    mod.accounts.create_account("admin2", "autresecret")
+    admin1 = TestClient(mod.app)
+    secret1 = _login(admin1, "admin1", "motdepasse1")
+    _k1, key1 = _create_key(admin1, secret1, "cle admin1")
+    admin2 = TestClient(mod.app)
+    secret2 = _login(admin2, "admin2", "autresecret")
+    _k2, key2 = _create_key(admin2, secret2, "cle admin2")
+
+    assert admin1.delete("/accounts/admin2").status_code == 200
+    caller = TestClient(mod.app)
+    assert caller.get("/dashboard", headers={"Authorization": f"Bearer {key2}"}).status_code == 401
+    assert caller.get("/dashboard", headers={"Authorization": f"Bearer {key1}"}).status_code == 200
+
+
+def test_reset_totp_keeps_keys(reload_api, tmp_path):
+    mod = _keys_api(reload_api, tmp_path)
+    mod.accounts.create_account("admin2", "autresecret")
+    admin1 = TestClient(mod.app)
+    secret1 = _login(admin1, "admin1", "motdepasse1")
+    admin2 = TestClient(mod.app)
+    secret2 = _login(admin2, "admin2", "autresecret")
+    _k2, key2 = _create_key(admin2, secret2, "cle admin2")
+
+    reset = admin1.post("/accounts/admin2/reset-totp", json={"code": _fresh_code(secret1)})
+    assert reset.status_code == 200
+    caller = TestClient(mod.app)
+    assert caller.get("/dashboard", headers={"Authorization": f"Bearer {key2}"}).status_code == 200
+
+
+def test_key_usage_flush_failure_does_not_block_request(reload_api, tmp_path, monkeypatch):
+    mod = _keys_api(reload_api, tmp_path)
+    admin = TestClient(mod.app)
+    secret = _login(admin, "admin1", "motdepasse1")
+    _key, key_secret = _create_key(admin, secret)
+
+    def boom(_key_id):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(mod.api_keys, "mark_used", boom)
+    caller = TestClient(mod.app)
+    assert caller.get("/dashboard", headers={"Authorization": f"Bearer {key_secret}"}).status_code == 200
+
+
 def test_login_lockout_after_too_many_failed_attempts(reload_api, tmp_path):
     mod = reload_api(NFOGEN_API_TOKEN=None, NFOGEN_ACCOUNTS_FILE=str(tmp_path / "accounts.json"))
     client = TestClient(mod.app)
