@@ -1,8 +1,8 @@
 """Cles API nommees (`NFOGEN_API_KEYS_FILE`), utilisables en Bearer a la place
 du jeton unique `NFOGEN_API_TOKEN`.
 
-Fichier JSON `{"keys": {"<id>": {"name", "prefix", "hash", "created_at",
-"created_by", "last_used_at"}}}` : seul le SHA-256 de la cle est stocke, jamais
+Fichier JSON `{"<id>": {"name", "prefix", "hash", "created_at",
+"created_by", "last_used_at"}}` : seul le SHA-256 de la cle est stocke, jamais
 la cle en clair (elle n'est montree qu'une fois, a la creation). Le fichier est
 relu a chaque verification : une cle retiree a la main est refusee aussitot.
 
@@ -69,8 +69,7 @@ def _load() -> dict[str, dict]:
     if not path.is_file():
         return {}
     raw = json.loads(path.read_text(encoding="utf-8"))
-    keys = raw.get("keys") if isinstance(raw, dict) else None
-    return keys if isinstance(keys, dict) else {}
+    return raw if isinstance(raw, dict) else {}
 
 
 def _save(keys: dict[str, dict]) -> None:
@@ -80,7 +79,7 @@ def _save(keys: dict[str, dict]) -> None:
     tmp = path.with_name(path.name + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps({"keys": keys}, indent=2, ensure_ascii=False))
+        fh.write(json.dumps(keys, indent=2, ensure_ascii=False))
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
 

@@ -100,7 +100,7 @@ def test_revoke_keys_created_by(keys_file):
 
 
 def _stored(path, key_id):
-    return json.loads(path.read_text(encoding="utf-8"))["keys"][key_id]
+    return json.loads(path.read_text(encoding="utf-8"))[key_id]
 
 
 def test_mark_used_throttled(keys_file, monkeypatch):
@@ -130,3 +130,15 @@ def test_missing_or_empty_file_lists_nothing(keys_file):
     assert api_keys.list_keys() == []
     keys_file.write_text("{}", encoding="utf-8")
     assert api_keys.list_keys() == []
+
+
+def test_reads_flat_file_written_by_hand(keys_file):
+    secret = "nfogen_" + "a" * 43
+    keys_file.write_text(json.dumps({"ab12cd34": {
+        "name": "manuelle", "prefix": secret[:12],
+        "hash": hashlib.sha256(secret.encode()).hexdigest(),
+        "created_at": "2026-01-01T00:00:00+00:00", "created_by": "admin",
+        "last_used_at": None,
+    }}), encoding="utf-8")
+    assert api_keys.verify_key(secret) == "ab12cd34"
+    assert [k["id"] for k in api_keys.list_keys()] == ["ab12cd34"]
