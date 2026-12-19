@@ -177,3 +177,11 @@ def test_overview_failed_title_stays_to_seed_even_if_paused_in_client(monkeypatc
     items = {i["release_name"]: i for i in staged_seed_service.staged_overview()["items"]}
     assert items["Waiting.2021.1080p-T"]["state"] == "to_seed"
     assert items["Waiting.2021.1080p-T"]["reason"] == "Vérification qBittorrent incomplète"
+
+
+def test_seed_after_commit_matches_by_file_name(monkeypatch):
+    seeded = []
+    monkeypatch.setattr(gapscan_config_store, "effective_auto_seed", lambda: True)
+    monkeypatch.setattr(stage_seed_job_runner, "seed_one", lambda t, auto: seeded.append(t.release_name))
+    staged_seed_service.seed_after_commit("/st/sub/../Waiting.2021.1080p-T.torrent")
+    assert seeded == ["Waiting.2021.1080p-T"]

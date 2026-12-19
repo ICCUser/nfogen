@@ -15,6 +15,7 @@ import logging
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 from . import gapscan_config_store, stage_seed_job_runner, staged_seed_store, tracker_pacer, tracker_profile
@@ -159,7 +160,8 @@ def seed_after_commit(torrent_path: str) -> None:
     """Seed automatique d'un titre qui vient d'etre mis en scene."""
     if not gapscan_config_store.effective_auto_seed():
         return
-    title = next((t for t in _titles() if t.torrent_path == torrent_path), None)
+    name = Path(torrent_path).name  # un seul dossier de mise en scene
+    title = next((t for t in _titles() if Path(t.torrent_path).name == name), None)
     if title is not None and title.infohash:
         stage_seed_job_runner.seed_one(title, auto=True)
 
