@@ -5,7 +5,7 @@ Lancer : nfogen serve (ou directement : uvicorn nfogen.api:app --host 0.0.0.0 --
 Variables d'environnement (toutes optionnelles ; details dans README.md) :
     NFOGEN_API_TOKEN                      token partage, Bearer seulement (appels automatiques)
     NFOGEN_ACCOUNTS_FILE                  comptes nommes (connexion web : mot de passe + TOTP)
-    NFOGEN_API_KEYS_FILE                  cles API nommees (Bearer ; defaut : api_keys.json a cote des comptes)
+    NFOGEN_API_KEYS_FILE                  cles API nommees (Bearer ; defaut : api_keys.json pres des comptes)
     NFOGEN_REQUIRE_AUTH_FOR_GENERATE       "1" pour proteger aussi /generate*
     NFOGEN_CORS_ORIGINS                   origines cross-origin autorisees
     NFOGEN_MAX_UPLOAD_MB                  plafond de taille d'upload
@@ -52,7 +52,18 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, accounts, api_keys, conformity, db, engine, profile_store, slots, task_manager, tracker_pacer
+from . import (
+    __version__,
+    accounts,
+    api_keys,
+    conformity,
+    db,
+    engine,
+    profile_store,
+    slots,
+    task_manager,
+    tracker_pacer,
+)
 from .accounts import AccountsError
 from .api_keys import ApiKeysError
 from .profile_store import ProfileStoreError

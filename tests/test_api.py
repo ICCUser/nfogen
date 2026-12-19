@@ -965,10 +965,16 @@ def test_bearer_never_reaches_session_routes(reload_api, tmp_path):
             "/accounts", json={"username": "admin2", "password": "autresecret"}, headers=headers
         ).status_code == 401
         assert caller.delete("/accounts/x", headers=headers).status_code == 401
-        assert caller.post("/accounts/x/reset-totp", json={"code": "123456"}, headers=headers).status_code == 401
-        assert caller.post("/account/recovery-codes", json={"code": "123456"}, headers=headers).status_code == 401
+        assert caller.post(
+            "/accounts/x/reset-totp", json={"code": "123456"}, headers=headers
+        ).status_code == 401
+        assert caller.post(
+            "/account/recovery-codes", json={"code": "123456"}, headers=headers
+        ).status_code == 401
         assert caller.get("/api-keys", headers=headers).status_code == 401
-        assert caller.post("/api-keys", json={"name": "x", "code": "123456"}, headers=headers).status_code == 401
+        assert caller.post(
+            "/api-keys", json={"name": "x", "code": "123456"}, headers=headers
+        ).status_code == 401
         assert caller.post(
             f"/api-keys/{key['id']}/revoke", json={"code": "123456"}, headers=headers
         ).status_code == 401
