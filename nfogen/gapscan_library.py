@@ -89,6 +89,10 @@ class LibraryItem:
     # plus gros -- la taille seule n'explique pas tout, mais reste une
     # information utile a avoir sous les yeux.
     size_bytes: Optional[int] = None
+    # Release du tracker de meme taille exacte que le fichier local (statut
+    # "on_tracker", voir on_tracker.py et api._apply_on_tracker) : cles
+    # name, guid, infohash. Calculee a l'affichage, jamais persistee.
+    on_tracker_release: Optional[dict[str, Optional[str]]] = None
     # Chemins locaux de chaque fichier d'apres Radarr/Sonarr et les tables de
     # correspondance de chemins (simple substitution de prefixe, sans acces
     # disque) -- connus meme pour un titre jamais verifie sur le tracker,

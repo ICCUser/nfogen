@@ -57,6 +57,7 @@ function statusLabel(status: LibraryStatus | null, trackerName: string): string 
     coexist: "Coexistence possible",
     beaten: "Battu",
     no_slot: "Aucun slot",
+    on_tracker: `Déjà sur ${trackerName}`,
     absent: `Absent de ${trackerName}`,
     quality_gap: "Qualité supérieure disponible",
     language_gap: `Langue manquante sur ${trackerName}`,
@@ -72,6 +73,7 @@ const STATUS_BADGE_CLASS: Record<LibraryStatus, string> = {
   coexist: "bg-info-bg text-info",
   beaten: "bg-surface-2 text-ink-faint",
   no_slot: "bg-warn-bg text-warn",
+  on_tracker: "bg-surface-2 text-ink-dim",
   absent: "bg-info-bg text-info",
   quality_gap: "bg-warn-bg text-warn",
   language_gap: "bg-warn-bg text-warn",
@@ -237,7 +239,7 @@ type StatusFilter = LibraryStatus | "not_verified" | "upload_ready" | "";
 
 const URL_MEDIA_TYPES = ["movie", "series"] as const;
 const URL_STATUSES: StatusFilter[] = [
-  "not_verified", "upload_ready", "slot_free", "beats_occupant", "coexist", "beaten", "no_slot", "error",
+  "not_verified", "upload_ready", "slot_free", "beats_occupant", "coexist", "beaten", "no_slot", "on_tracker", "error",
 ];
 const URL_CONFORMITY: ConformityState[] = ["conforme", "non_conforme", "partiel", "inconnu"];
 
@@ -260,6 +262,7 @@ export default function LibraryPage() {
     { value: "not_verified", label: "Non vérifié" },
     { value: "upload_ready", label: "Uploadables (slot libre, bat l'occupant, coexiste)" },
     ...SLOT_FILTERS.map((value) => ({ value, label: statusLabel(value, trackerDisplayName) })),
+    { value: "on_tracker", label: statusLabel("on_tracker", trackerDisplayName) },
     { value: "error", label: statusLabel("error", trackerDisplayName) },
   ];
 
@@ -1259,7 +1262,13 @@ export default function LibraryPage() {
                       className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${
                         item.status === null ? NOT_VERIFIED_BADGE_CLASS : STATUS_BADGE_CLASS[item.status]
                       }`}
-                      title={(item.status === "error" ? item.error : item.slot_reason) ?? undefined}
+                      title={
+                        (item.status === "error"
+                          ? item.error
+                          : item.status === "on_tracker" && item.on_tracker_release
+                            ? `${statusLabel("on_tracker", trackerDisplayName)} : ${item.on_tracker_release.name}`
+                            : item.slot_reason) ?? undefined
+                      }
                     >
                       {statusLabel(item.status, trackerDisplayName)}
                     </span>

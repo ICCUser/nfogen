@@ -247,6 +247,17 @@ describe("LibraryPage", () => {
     expect(screen.getByRole("button", { name: "Seed possible" })).toBeInTheDocument();
   });
 
+  it("affiche « Déjà sur C411 » et le nom de release au survol", async () => {
+    const onTracker: LibraryItem = {
+      ...MATRIX_ITEM, status: "on_tracker",
+      on_tracker_release: { name: "Matrix.1999.2160p.BluRay.x265-TEAM", guid: "g", infohash: "h" },
+    };
+    vi.mocked(libraryResults).mockResolvedValue({ items: [onTracker], total: 1, season_packs: [] });
+    renderPage();
+    const badge = await screen.findByText("Déjà sur C411", { selector: "span" });
+    expect(badge).toHaveAttribute("title", "Déjà sur C411 : Matrix.1999.2160p.BluRay.x265-TEAM");
+  });
+
   it("n'affiche pas le bouton 'Seed possible' quand seed_match est absent", async () => {
     vi.mocked(libraryResults).mockResolvedValue({ items: [MATRIX_ITEM], total: 1, season_packs: [] });
     renderPage();

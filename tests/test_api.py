@@ -4598,3 +4598,43 @@ def test_library_upload_ready_status_groups_three_verdicts(reload_api, monkeypat
     ])
     items = client.get("/gapscan/library", params={"status": "upload_ready"}).json()["items"]
     assert [i["status"] for i in items] == ["slot_free"]
+
+
+_NAME_1080 = "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T"
+
+
+def test_library_on_tracker_replaces_slot_verdict(reload_api, monkeypatch):
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case(_NAME_1080, [("F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T", 4_500_000_123)],
+                   size=4_500_000_123),
+    ])
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert item["status"] == "on_tracker"
+    assert item["on_tracker_release"]["name"] == "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T"
+    assert item["slot_code"] is None
+
+
+def test_library_on_tracker_needs_exact_size(reload_api, monkeypatch):
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case(_NAME_1080, [("F.2020.MULTI.VF2.2160p.WEB.H265-X", 4_500_000_124)], size=4_500_000_123),
+    ])
+    item = client.get("/gapscan/library").json()["items"][0]
+    assert item["status"] != "on_tracker" and item["on_tracker_release"] is None
+
+
+def test_library_filter_on_tracker(reload_api, monkeypatch):
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case(_NAME_1080, [("Other.2020.2160p.WEB.H265-X", 99)], size=99, key_suffix="A"),
+        _slot_case(_NAME_1080, [], size=50, key_suffix="B"),
+    ])
+    items = client.get("/gapscan/library", params={"status": "on_tracker"}).json()["items"]
+    assert [i["title"] for i in items] == ["FilmA"]
+
+
+def test_upload_ready_excludes_on_tracker(reload_api, monkeypatch):
+    _, client = _slot_client(reload_api, monkeypatch, [
+        _slot_case(_NAME_1080, [("Other.2020.2160p.WEB.H265-X", 99)], size=99, key_suffix="A"),
+        _slot_case(_NAME_1080, [], size=50, key_suffix="B"),
+    ])
+    body = client.get("/gapscan/library/upload-ready").json()
+    assert sum(body["movie"]["slot_free"].values()) == 1

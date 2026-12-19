@@ -104,7 +104,8 @@ export type GapStatus = "absent" | "quality_gap" | "language_gap" | "covered" | 
 /** Verdict de slot du tracker (voir nfogen/slots.py), qui remplace le statut
  * brut du scan dans la Bibliotheque quand le profil declare des slots. */
 export type SlotStatus = "slot_free" | "beats_occupant" | "coexist" | "beaten" | "no_slot";
-export type LibraryStatus = GapStatus | SlotStatus;
+/** Fichier local deja present sur le tracker (taille exacte, voir on_tracker.py). */
+export type LibraryStatus = GapStatus | SlotStatus | "on_tracker";
 
 export interface ReleaseQuality {
   raw: string;
@@ -306,6 +307,8 @@ export interface LibraryItem {
   slot_main?: boolean;
   slot_reason?: string | null;
   slot_estimated?: boolean;
+  /** Release du tracker de meme taille exacte (statut "on_tracker"). */
+  on_tracker_release?: { name: string; guid: string; infohash: string | null } | null;
 }
 
 export type MediainfoState = "analyzed" | "pending" | "stale" | "error";

@@ -76,6 +76,7 @@ try:
         library_sync_runner,
         mediainfo_cache,
         mediainfo_scan_runner,
+        on_tracker,
         seed_match_job_runner,
         tracker_profile,
         upload_history_store,
@@ -1411,6 +1412,7 @@ def gapscan_library_endpoint(
     # Le statut affiche est le verdict de slot (voir _apply_slots) : calcule
     # avant le filtre par statut.
     items = _apply_slots(items, scan_results, profile)
+    items = _apply_on_tracker(items, scan_results)
 
     # Calcule sur le resultat COMPLET (avant filtre q/pagination) : sinon un
     # filtre actif masquerait des saisons pourtant concernees par un pack.
@@ -1490,6 +1492,29 @@ def _apply_slots(items: list[Any], results: list[Any], profile: str) -> list[Any
     return out
 
 
+def _apply_on_tracker(items: list[Any], results: list[Any]) -> list[Any]:
+    """Statut "on_tracker" (deja sur le tracker) a la place du verdict de
+    slot, quand une release du dernier scan a la taille exacte du fichier
+    local (voir on_tracker.py). Inchanges : titre jamais scanne, erreur de
+    scan, taille inconnue."""
+    by_key = {gapscan_library.result_key(r): r for r in results if r.media_type in ("movie", "series")}
+    out = []
+    for item in items:
+        result = by_key.get(item.key)
+        match = None
+        if result is not None and item.status not in (None, "error"):
+            match = on_tracker.find_on_tracker(item.size_bytes, result.c411_matches)
+        if match is None:
+            out.append(item)
+            continue
+        out.append(replace(
+            item, status="on_tracker", slot_code=None, slot_main=None, slot_reason=None,
+            slot_estimated=False,
+            on_tracker_release={"name": match.title, "guid": match.guid, "infohash": match.infohash},
+        ))
+    return out
+
+
 _UPLOAD_READY_VERDICTS = ("slot_free", "beats_occupant", "coexist")
 _UPLOAD_READY_CONFORMITY = ("conforme", "non_conforme", "partiel", "inconnu")
 
@@ -1513,6 +1538,7 @@ def gapscan_library_upload_ready(profile: str = Query("c411")) -> dict[str, Any]
     scan_results = gapscan_runner.results()
     items = gapscan_library.apply_scan_results(cached[0], scan_results, profile)
     items = _apply_slots(items, scan_results, profile)
+    items = _apply_on_tracker(items, scan_results)
     items = [i for i in items if i.media_type in counts and i.status in _UPLOAD_READY_VERDICTS]
     for item in _apply_conformity(items, profile):
         counts[item.media_type][item.status][item.conformity_state or "inconnu"] += 1
