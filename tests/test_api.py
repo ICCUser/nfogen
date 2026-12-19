@@ -4149,7 +4149,7 @@ def _conf_facts(bit_rate: int) -> dict:
 
 
 def _conf_items():
-    _conf_store("/m/ok.mkv", _conf_facts(4_000_000))
+    _conf_store("/m/ok.mkv", _conf_facts(7_000_000))
     _conf_store("/m/low.mkv", _conf_facts(980_000))
     _conf_store("/m/old.mkv", None)
     return [_mi_item("ok", ["/m/ok.mkv"]), _mi_item("low", ["/m/low.mkv"]), _mi_item("old", ["/m/old.mkv"])]
@@ -4178,7 +4178,7 @@ def test_library_conformity_filter(reload_api):
 
 
 def test_library_conformity_partial_season(reload_api):
-    _conf_store("/s/e1.mkv", _conf_facts(4_000_000))
+    _conf_store("/s/e1.mkv", _conf_facts(7_000_000))
     _conf_store("/s/e2.mkv", None)
     _, client = _mi_client(reload_api, [_mi_item("s", ["/s/e1.mkv", "/s/e2.mkv"], "series")])
     item = client.get("/gapscan/library").json()["items"][0]
@@ -4431,7 +4431,7 @@ def test_library_slot_undetermined_without_codec(reload_api, monkeypatch):
 
 
 def test_library_slot_uses_facts(reload_api, monkeypatch):
-    _conf_store("/m/f.mkv", _conf_facts(4_000_000))
+    _conf_store("/m/f.mkv", _conf_facts(7_000_000))
     _, client = _slot_client(reload_api, monkeypatch, [
         _slot_case("F.2020.MULTI.VF2.1080p.WEB.EAC3.5.1-T", [], paths=("/m/f.mkv",)),
     ])
@@ -4441,7 +4441,7 @@ def test_library_slot_uses_facts(reload_api, monkeypatch):
 
 def test_library_slot_reads_the_file_name(reload_api, monkeypatch):
     path = "/m/Film (2020) [WEBDL-1080p][EAC3 5.1][x265]-T.mkv"
-    _conf_store(path, _conf_facts(4_000_000))
+    _conf_store(path, _conf_facts(7_000_000))
     _, client = _slot_client(reload_api, monkeypatch, [
         _slot_case("x", [], paths=(path,), arr_quality="Bluray-1080p"),
     ])
@@ -4450,7 +4450,7 @@ def test_library_slot_reads_the_file_name(reload_api, monkeypatch):
 
 
 def test_library_slot_never_guesses_from_arr_quality(reload_api, monkeypatch):
-    _conf_store("/m/g.mkv", _conf_facts(4_000_000))
+    _conf_store("/m/g.mkv", _conf_facts(7_000_000))
     _, client = _slot_client(reload_api, monkeypatch, [
         _slot_case("x", [], paths=("/m/g.mkv",), arr_quality="WEBDL-1080p"),
     ])
@@ -4462,7 +4462,7 @@ def test_library_slot_file_name_keeps_local_languages(reload_api, monkeypatch):
     from dataclasses import replace
 
     path = "/m/Film (2020) [Bluray-1080p][EAC3 5.1][x265].mkv"
-    _conf_store(path, _conf_facts(4_000_000))
+    _conf_store(path, _conf_facts(7_000_000))
     item, result = _slot_case("x", [("F.2020.VO.1080p.BluRay.EAC3.5.1.x265-X", None)],
                               paths=(path,), arr_quality="Bluray-1080p")
     item = replace(item, local_quality=replace(item.local_quality, languages=["VFF", "VO"]))
@@ -4557,9 +4557,9 @@ def test_upload_ready_counts_by_verdict_and_conformity(reload_api, monkeypatch):
     from nfogen.gapscan import GapStatus
 
     name = "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T"
-    _conf_store("/m/a.mkv", _conf_facts(4_000_000))
+    _conf_store("/m/a.mkv", _conf_facts(7_000_000))
     _conf_store("/m/b.mkv", _conf_facts(980_000))
-    _conf_store("/s/c.mkv", _conf_facts(4_000_000))
+    _conf_store("/s/c.mkv", _conf_facts(7_000_000))
     _, client = _slot_client(reload_api, monkeypatch, [
         _slot_case(name, [], paths=("/m/a.mkv",), key_suffix="A"),
         _slot_case(name, [], paths=("/m/b.mkv",), key_suffix="B"),
@@ -4576,7 +4576,7 @@ def test_upload_ready_counts_by_verdict_and_conformity(reload_api, monkeypatch):
 
 def test_upload_ready_matches_library_filters(reload_api, monkeypatch):
     name = "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T"
-    _conf_store("/m/a.mkv", _conf_facts(4_000_000))
+    _conf_store("/m/a.mkv", _conf_facts(7_000_000))
     _, client = _slot_client(reload_api, monkeypatch, [
         _slot_case(name, [], paths=("/m/a.mkv",), key_suffix="A"),
     ])
@@ -4591,7 +4591,7 @@ def test_library_upload_ready_status_groups_three_verdicts(reload_api, monkeypat
     from nfogen.gapscan import GapStatus
 
     name = "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T"
-    _conf_store("/m/a.mkv", _conf_facts(4_000_000))
+    _conf_store("/m/a.mkv", _conf_facts(7_000_000))
     _, client = _slot_client(reload_api, monkeypatch, [
         _slot_case(name, [], paths=("/m/a.mkv",), key_suffix="A"),
         _slot_case(name, [], status=GapStatus.ERROR, paths=("/m/a.mkv",), key_suffix="E"),

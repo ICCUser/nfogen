@@ -285,43 +285,29 @@ def upscale_warnings(
 def source_marker_warnings(
     value: str, capture_values: dict[str, str], metadata: dict[str, Any], schema: dict[str, Any]
 ) -> list[str]:
-    """Avertit quand une source (ex. BluRay) a un debit reel sous le seuil
-    attendu par le tracker pour cette source, sans le marqueur de qualite
-    correspondant deja present dans le nom (ex. 'HDLight') -- un upload C411 a ete refuse
-    ("le debit video est inferieur au seuil ... ajoute HDLight"). Jamais bloquant, silencieux des que l'info
-    necessaire manque (mieux vaut se taire que deviner)."""
-    source_val = capture_values.get("source")
-    if not source_val:
+    """Avertit quand le marqueur HDLight/4KLight du nom ne correspond pas au
+    debit video reel (seuils par resolution et codec, section
+    `conformity.light_marker`, voir light_marker.py) : marqueur absent sous
+    le seuil, ou present a partir du seuil. Jamais bloquant, silencieux des
+    que l'info necessaire manque (mieux vaut se taire que deviner)."""
+    from .conformity import resolution_class
+    from .light_marker import issue_message, light_marker_issue
+
+    config = schema.get("conformity") or {}
+    if not config.get("light_marker"):
         return []
-    bit_rate = metadata.get("video_bit_rate")
-    if not bit_rate:
-        return []
+    resolution = capture_values.get("resolution") or resolution_class(
+        metadata.get("video_width"), metadata.get("video_height"),
+    )
+    codec = capture_values.get("video_codec") or metadata.get("video_format")
     try:
-        bitrate_kbps = float(bit_rate) / 1000
+        bit_rate = float(metadata["video_bit_rate"]) if metadata.get("video_bit_rate") else None
     except (TypeError, ValueError):
         return []
-
-    found: list[str] = []
-    for check in schema.get("source_marker_checks", []):
-        if source_val not in check.get("sources", []):
-            continue
-        threshold = check.get("max_bit_rate_kbps")
-        if threshold is None or bitrate_kbps >= threshold:
-            continue
-        marker = check.get("marker", "")
-        if marker and marker.lower() in value.lower():
-            continue
-        message = check.get(
-            "message",
-            "Débit ({bitrate} kb/s) < {threshold} kb/s pour une source {source} : "
-            "ajoute '{marker}' après '{source}'.",
-        )
-        found.append(
-            message.format(
-                bitrate=int(bitrate_kbps), threshold=int(threshold), source=source_val, marker=marker,
-            )
-        )
-    return found
+    issue = light_marker_issue(
+        value, resolution, codec, capture_values.get("source"), bit_rate, None, config,
+    )
+    return [issue_message(issue)] if issue else []
 
 
 def render_filename(data: dict[str, Any], schema: dict[str, Any]) -> str:

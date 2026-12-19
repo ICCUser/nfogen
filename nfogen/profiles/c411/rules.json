@@ -112,14 +112,6 @@
       },
       "message": "Débit ({bitrate} kb/s) anormalement bas pour du {codec} en {resolution}p ({bpp} bit/pixel, seuil {threshold}) : upscale possible, à vérifier visuellement."
     },
-    "source_marker_checks": [
-      {
-        "sources": ["BluRay"],
-        "max_bit_rate_kbps": 8000,
-        "marker": "HDLight",
-        "message": "Débit ({bitrate} kb/s) < {threshold} kb/s pour une source {source} : ajoute '{marker}' après '{source}' dans le titre (ex: {source}.{marker})."
-      }
-    ],
     "cross_checks": [
       {
         "capture": "resolution",
@@ -271,6 +263,10 @@
         "sd": { "xvid": 1500 }
       },
       "bitrate_exempt_sources": ["WEB-DL", "WEBDL", "WEB"],
+      "light_marker": {
+        "thresholds_kbps": {"1080": {"h264": 8000, "h265": 6000, "av1": 4000}, "2160": {"h265": 12000, "av1": 8000}},
+        "markers": {"1080": "HDLight", "2160": "4KLight"}
+      },
       "containers": ["MKV", "MP4", "M4V", "AVI", "TS", "M2TS"],
       "french_language_tags": ["FR", "FRQ"],
       "min_audio_channels": 2,

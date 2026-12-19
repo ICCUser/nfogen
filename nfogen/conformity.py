@@ -14,6 +14,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
 
+from .light_marker import issue_message, light_marker_issue
 from .quality import ReleaseQuality
 
 logger = logging.getLogger(__name__)
@@ -162,7 +163,7 @@ def _language_tag(language: Optional[str], codes: dict[str, str]) -> Optional[st
 
 
 def _check_video(facts: dict[str, Any], quality: Optional[ReleaseQuality], rules: dict[str, Any],
-                 out: dict[str, list[str]]) -> None:
+                 out: dict[str, list[str]], check_light_marker: bool = True) -> None:
     fmt = facts.get("video_format")
     family = codec_family(fmt)
     codecs = rules.get("video_codecs") or {}
@@ -194,6 +195,14 @@ def _check_video(facts: dict[str, Any], quality: Optional[ReleaseQuality], rules
     if minimum and source not in {s.upper() for s in rules.get("bitrate_exempt_sources", [])}:
         label = f"{_CODEC_LABELS.get(family or '', fmt)} {_RESOLUTION_LABELS[res or 'sd']}"
         _check_bit_rate(facts, minimum, label, out)
+
+    if check_light_marker and quality is not None and res in ("1080", "2160"):
+        issue = light_marker_issue(
+            quality.raw, res, family, "REMUX" if pure else source,
+            facts.get("video_bit_rate"), _video_bit_rate_floor(facts), rules,
+        )
+        if issue is not None:
+            out["refusals"].append(issue_message(issue))
 
     hdr = str(facts.get("hdr_format") or "")
     if "DOLBY VISION" in hdr.upper() and facts.get("reencoded"):
@@ -248,9 +257,14 @@ def _check_audio(facts: dict[str, Any], rules: dict[str, Any], out: dict[str, li
 
 def check_file(
     facts: dict[str, Any], quality: Optional[ReleaseQuality], rules: dict[str, Any],
+    *, check_light_marker: bool = True,
 ) -> FileVerdict:
+    """`check_light_marker` : controle du marqueur HDLight/4KLight sur
+    `quality.raw` (refus). Desactive a la preparation d'upload, ou le nom
+    controle est celui de la release (avertissement du validateur du profil),
+    pas celui du fichier local."""
     out: dict[str, list[str]] = {"refusals": [], "warnings": [], "unverified": []}
-    _check_video(facts, quality, rules, out)
+    _check_video(facts, quality, rules, out, check_light_marker)
     _check_audio(facts, rules, out)
     return FileVerdict(
         status="non_conforme" if out["refusals"] else "conforme",

@@ -8,10 +8,17 @@ from typing import Any, Optional
 import pytest
 
 from nfogen import conformity, rules
-from nfogen.conformity import FileVerdict, aggregate, check_file, resolution_class
+from nfogen.conformity import FileVerdict, aggregate, resolution_class
 from nfogen.quality import ReleaseQuality
 
 RULES = conformity.rules_for("c411")
+
+
+def check_file(facts, quality, rules, **kwargs):
+    """Les tests historiques ne portent pas sur le marqueur HDLight/4KLight
+    (nom fictif "x") : il est controle par ses propres tests ci-dessous."""
+    kwargs.setdefault("check_light_marker", False)
+    return conformity.check_file(facts, quality, rules, **kwargs)
 
 
 def _facts(fmt: Optional[str] = "HEVC", w: Optional[int] = 1920, h: Optional[int] = 1080,
@@ -270,3 +277,22 @@ def test_subtitle_tracks_reserved_in_the_bound():
     subs = [{"language": "fr", "forced": False}, {"language": "en", "forced": False}]
     v = check_file(_partial(1_700_000, [_AAC], subs), _q("BLURAY"), RULES)
     assert any("Analyser" in u for u in v.unverified)
+
+
+def test_check_file_missing_light_marker_refused():
+    quality = ReleaseQuality(raw="Film.2020.1080p.BluRay.x265-T", source="BLURAY")
+    verdict = conformity.check_file(_facts(br=5_000_000), quality, RULES)
+    assert verdict.status == "non_conforme"
+    assert any("ajoute HDLight" in r for r in verdict.refusals)
+
+
+def test_check_file_superfluous_light_marker_refused():
+    quality = ReleaseQuality(raw="Film.2020.1080p.BluRay.HDLight.x265-T", source="BLURAY")
+    verdict = conformity.check_file(_facts(br=7_000_000), quality, RULES)
+    assert any("retire HDLight" in r for r in verdict.refusals)
+
+
+def test_check_file_light_marker_disabled():
+    quality = ReleaseQuality(raw="Film.2020.1080p.BluRay.x265-T", source="BLURAY")
+    verdict = conformity.check_file(_facts(br=5_000_000), quality, RULES, check_light_marker=False)
+    assert verdict.status == "conforme"

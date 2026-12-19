@@ -578,7 +578,7 @@ def _conformity_report(paths: list[str], profile: str) -> tuple[list[str], list[
         if not facts:
             continue
         name = Path(path).name
-        verdict = conformity.check_file(facts, parse_release_name(name), rules)
+        verdict = conformity.check_file(facts, parse_release_name(name), rules, check_light_marker=False)
         refusals += [f"{name} : {r}" for r in verdict.refusals]
         warnings += [f"{name} : {w}" for w in verdict.warnings]
     return refusals, warnings
