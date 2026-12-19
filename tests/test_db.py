@@ -267,7 +267,7 @@ def test_other_process_closing_keeps_wal(tmp_path):
 
 
 def test_schema_version_4_adds_facts_column(monkeypatch):
-    assert db.SCHEMA_VERSION == 4
+    assert db.SCHEMA_VERSION >= 4
     all_migrations = db.MIGRATIONS
     monkeypatch.setattr(db, "MIGRATIONS", all_migrations[:3])
     conn = db.connect()
@@ -279,7 +279,7 @@ def test_schema_version_4_adds_facts_column(monkeypatch):
     monkeypatch.setattr(db, "MIGRATIONS", all_migrations)
     db.reset_for_tests()
     conn = db.connect()
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     cols = {r[1] for r in conn.execute("PRAGMA table_info(mediainfo_cache)")}
     assert "facts" in cols
     assert conn.execute("SELECT facts FROM mediainfo_cache").fetchone()[0] is None  # ligne existante gardee

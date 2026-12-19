@@ -136,8 +136,17 @@ def _migration_4(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE mediainfo_cache ADD COLUMN facts TEXT")
 
 
+def _migration_5(conn: sqlite3.Connection) -> None:
+    """Seed et etat C411 des titres mis en scene (nfogen/staged_seed_store.py)."""
+    conn.execute(
+        "CREATE TABLE staged_seed ("
+        " infohash TEXT PRIMARY KEY, seeded_at REAL, auto INTEGER NOT NULL DEFAULT 0, reason TEXT,"
+        " on_c411 INTEGER, c411_checked_at REAL)"
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
-    _migration_1, _migration_2, _migration_3, _migration_4,
+    _migration_1, _migration_2, _migration_3, _migration_4, _migration_5,
 ]
 SCHEMA_VERSION: int = len(MIGRATIONS)
 
