@@ -246,3 +246,19 @@ def test_local_quality_keeps_a_named_release_and_an_unreadable_file():
     title_only = parse_release_name("Film")
     assert slots.local_quality(title_only, ["/m/Film.mkv"]) is title_only
     assert slots.local_quality(title_only, []) is title_only
+
+
+def test_unrated_is_special_edition():
+    assert _f("Film.2008.UNRATED.MULTI.1080p.BluRay.x265-TEAM").edition == "UNRATED"
+
+
+def test_3d_hsbs_is_special_edition():
+    assert _f("Film.2010.3D.HSBS.1080p.BluRay.x264-TEAM").edition == "3D"
+    assert _f("Film.2010.FSBS.1080p.BluRay.x264-TEAM").edition == "3D"
+    assert _f("Film.2010.MULTI.1080p.BluRay.x264-T3D").edition is None
+
+
+def test_unrated_does_not_compete_with_normal():
+    v = _eval("F.2020.UNRATED.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-T",
+              "F.2020.MULTI.VF2.1080p.BluRay.AAC.2.0.x264-X")
+    assert v.status == "slot_free"
