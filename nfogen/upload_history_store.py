@@ -102,7 +102,7 @@ def _import_entries(conn: sqlite3.Connection, data: dict[str, Any]) -> None:
 
 def record(
     key: tuple, *, kind: str, release_name: str,
-    at: Optional[float] = None, staged_path: Optional[str] = None,
+    at: Optional[float] = None, staged_path: Optional[str] = None, auto: Optional[bool] = None,
 ) -> None:
     """Ajoute/met a jour une entree -- kind: "committed" (Confirmer reussi),
     "sent" (Envoyer a C411 reussi) ou "seeding" (ajoute a un client de
@@ -121,6 +121,8 @@ def record(
         value: dict[str, Any] = {"release_name": release_name, "at": at if at is not None else time.time()}
         if staged_path is not None:
             value["staged_path"] = staged_path
+        if auto is not None:
+            value["auto"] = auto  # "seeding" : seed automatique ou manuel (staged_seed)
         key_string = key_str(key)
         conn = db.connect()
         # Lecture + fusion + ecriture dans UNE transaction : pas de mise a
@@ -197,3 +199,42 @@ def pending_seed_entries() -> list[dict[str, Any]]:
             }
         )
     return pending
+
+
+def _rows() -> list[tuple[str, dict[str, Any]]]:
+    try:
+        rows = db.connect().execute("SELECT key, data FROM upload_history ORDER BY rowid").fetchall()
+    except (sqlite3.Error, db.DatabaseUnavailable):
+        return []
+    out: list[tuple[str, dict[str, Any]]] = []
+    for key_string, raw in rows:
+        try:
+            entry = json.loads(raw)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
+        if isinstance(entry, dict):
+            out.append((key_string, entry))
+    return out
+
+
+def _matches(entry: dict[str, Any], release_name: str) -> bool:
+    return any(isinstance(v, dict) and v.get("release_name") == release_name for v in entry.values())
+
+
+def key_for_release_name(release_name: str) -> Optional[tuple]:
+    """Cle de l'entree dont un evenement porte ce nom de release (titre mis
+    en scene retrouve depuis son `.torrent`), ou `None`."""
+    for key_string, entry in _rows():
+        if _matches(entry, release_name):
+            try:
+                return tuple(json.loads(key_string))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                return None
+    return None
+
+
+def seeding_entry_for(release_name: str) -> Optional[dict[str, Any]]:
+    for _key, entry in _rows():
+        if _matches(entry, release_name) and isinstance(entry.get("seeding"), dict):
+            return entry["seeding"]
+    return None

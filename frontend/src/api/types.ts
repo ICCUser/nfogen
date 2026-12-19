@@ -553,6 +553,7 @@ export type TaskKind =
   | "integrity"
   | "upload_preview"
   | "seed_match"
+  | "stage_seed"
   | "gapscan"
   | "library_sync"
   | "mediainfo_scan";

@@ -7,6 +7,7 @@ export const KIND_LABELS: Record<TaskKind, string> = {
   commit: "Mise en scène",
   integrity: "Vérification d'intégrité",
   seed_match: "Correspondance seed",
+  stage_seed: "Mise en seed",
   mediainfo_scan: "Analyse MediaInfo",
 };
 

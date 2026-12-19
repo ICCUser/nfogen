@@ -23,7 +23,7 @@ from typing import Any, Optional
 
 import torf
 
-from . import task_manager
+from . import qbittorrent_check, task_manager
 from .cancellation import OperationCancelled
 from .qbittorrent_client import QBittorrentClient, QBittorrentError
 from .torznab_client import TorznabClient, TorznabError
@@ -31,11 +31,6 @@ from .torznab_client import TorznabClient, TorznabError
 _POLL_INTERVAL_SECONDS = 1.5
 _CHECK_TIMEOUT_SECONDS = 300.0
 
-# Etats qBittorrent consideres comme "verification terminee, fichier
-# complet" -- NON VERIFIES CONTRE UNE INSTANCE REELLE (voir
-# AUTOMATION.md, meme prudence que le N+1 Sonarr du 2026-09-09).
-_VERIFIED_COMPLETE_STATES = {"pausedUP", "queuedUP", "checkedUP"}
-_VERIFIED_MISMATCH_STATES = {"missingFiles", "error"}
 
 
 class SeedMatchJobState(str, Enum):
@@ -141,37 +136,28 @@ def _run(
         _set_state(job_id, SeedMatchJobState.CHECKING)
         handle.progress("checking", None)
 
-        deadline = time.monotonic() + _CHECK_TIMEOUT_SECONDS
-        while time.monotonic() < deadline:
-            if cancel_event.is_set():
-                _finish(handle, SeedMatchJobState.CANCELLED)
-                return
-            entry = next(
-                (t for t in qbittorrent_client.list_torrents() if t.get("hash") == infohash), None,
-            )
-            if entry is not None:
-                state = entry.get("state")
-                progress = entry.get("progress", 0.0)
-                if state in _VERIFIED_COMPLETE_STATES and progress == 1.0:
-                    qbittorrent_client.resume(infohash)
-                    _finish(handle, SeedMatchJobState.DONE, result={"warning": None})
-                    return
-                incomplete = state in _VERIFIED_COMPLETE_STATES and progress < 1.0
-                if state in _VERIFIED_MISMATCH_STATES or incomplete:
-                    _finish(
-                        handle, SeedMatchJobState.MISMATCH,
-                        result={
-                            "warning": "Le fichier téléchargé ne correspond pas exactement — "
-                            "resté en pause dans qBittorrent, à vérifier/supprimer manuellement.",
-                        },
-                    )
-                    return
-            time.sleep(_POLL_INTERVAL_SECONDS)
-
-        _finish(
-            handle, SeedMatchJobState.ERROR,
-            error="Vérification qBittorrent trop longue — vérifie manuellement dans son interface.",
+        outcome = qbittorrent_check.wait_for_check(
+            qbittorrent_client, infohash, cancel_event,
+            timeout=_CHECK_TIMEOUT_SECONDS, poll=_POLL_INTERVAL_SECONDS,
         )
+        if outcome == "cancelled":
+            _finish(handle, SeedMatchJobState.CANCELLED)
+        elif outcome == "complete":
+            qbittorrent_client.resume(infohash)
+            _finish(handle, SeedMatchJobState.DONE, result={"warning": None})
+        elif outcome == "mismatch":
+            _finish(
+                handle, SeedMatchJobState.MISMATCH,
+                result={
+                    "warning": "Le fichier téléchargé ne correspond pas exactement — "
+                    "resté en pause dans qBittorrent, à vérifier/supprimer manuellement.",
+                },
+            )
+        else:
+            _finish(
+                handle, SeedMatchJobState.ERROR,
+                error="Vérification qBittorrent trop longue — vérifie manuellement dans son interface.",
+            )
     except OperationCancelled:
         _finish(handle, SeedMatchJobState.CANCELLED)
     except (TorznabError, QBittorrentError) as exc:
