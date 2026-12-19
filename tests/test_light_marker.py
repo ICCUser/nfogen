@@ -116,7 +116,8 @@ def test_issue_message_texts():
         "F.2020.1080p.BluRay.x265-T", "1080", "h265", "BluRay", 5_000_000, None, CFG,
     )
     assert issue_message(missing) == (
-        "Débit vidéo 5 000 kb/s < 6 000 kb/s pour du x265 1080p : ajoute HDLight après la source dans le titre"
+        "Débit vidéo 5 000 kb/s < 6 000 kb/s pour du x265 1080p : "
+        "ajoute HDLight après la source dans le titre"
     )
     extra = light_marker_issue(
         "F.2020.2160p.BluRay.4KLight.x265-T", "2160", "h265", "BluRay", 13_000_000, None, CFG,
