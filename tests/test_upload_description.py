@@ -228,3 +228,9 @@ def test_output_meets_c411_minimum_length():
     }
     out = render_upload_description("c411", minimal)
     assert len(out) >= 20
+
+
+def test_footer_links_to_the_project_repository():
+    out = render_upload_description("c411", FULL_CONTEXT)
+    assert "[i][url=https://github.com/ICCUser/nfogen]Généré par NFOGen.nfo / ICCUser[/url][/i]" in out
+    assert "Généré par nfogen.nfo" not in out
