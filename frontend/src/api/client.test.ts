@@ -257,6 +257,16 @@ describe("prepareUploadPreview / prepareUploadCommit", () => {
     });
   });
 
+  it("preview envoie les identifiants Radarr/Sonarr du titre", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ job_id: "j" }));
+    await prepareUploadPreview(["/a.mkv"], "c411", undefined, undefined, {
+      fallback_title: "A", radarr_movie_id: 7, sonarr_series_id: undefined,
+    });
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.radarr_movie_id).toBe(7);
+    expect(body).not.toHaveProperty("sonarr_series_id");
+  });
+
   it("preview envoie title_override quand fourni", async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse([]));
 

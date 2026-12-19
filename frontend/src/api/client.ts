@@ -591,7 +591,14 @@ export function prepareUploadPreview(
   profile = "c411",
   titleOverride?: string,
   seasonPack?: SeasonPackRequest,
-  titleContext?: { tmdb_id?: number; media_type?: "movie" | "tv"; fallback_title?: string },
+  titleContext?: {
+    tmdb_id?: number;
+    media_type?: "movie" | "tv";
+    fallback_title?: string;
+    /** Titre *arr : le fichier mis en scene garde son nom d'origine (reupload). */
+    radarr_movie_id?: number;
+    sonarr_series_id?: number;
+  },
 ): Promise<{ job_id: string }> {
   return request<{ job_id: string }>("/gapscan/prepare-upload/preview", {
     method: "POST",
@@ -603,6 +610,8 @@ export function prepareUploadPreview(
       tmdb_id: titleContext?.tmdb_id,
       media_type: titleContext?.media_type,
       fallback_title: titleContext?.fallback_title,
+      radarr_movie_id: titleContext?.radarr_movie_id,
+      sonarr_series_id: titleContext?.sonarr_series_id,
     }),
   });
 }

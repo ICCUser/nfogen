@@ -1825,6 +1825,10 @@ class PrepareUploadPreviewRequest(BaseModel):
     tmdb_id: Optional[int] = None
     media_type: Optional[str] = None
     fallback_title: Optional[str] = None
+    # Titre *arr : le fichier mis en scene garde son nom d'origine
+    # (reupload, voir original_names.py).
+    radarr_movie_id: Optional[int] = None
+    sonarr_series_id: Optional[int] = None
 
 
 @app.post("/gapscan/prepare-upload/preview", dependencies=[Depends(require_token)])
@@ -1849,6 +1853,7 @@ def gapscan_prepare_upload_preview(req: PrepareUploadPreviewRequest) -> dict[str
         upload_preview_job_runner.start, req.local_paths, profile=req.profile,
         title_override=req.title_override, season_pack=season_pack,
         tmdb_id=req.tmdb_id, media_type=req.media_type, fallback_title=req.fallback_title,
+        radarr_movie_id=req.radarr_movie_id, sonarr_series_id=req.sonarr_series_id,
     )
     return {"job_id": job_id}
 

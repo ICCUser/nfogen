@@ -141,6 +141,10 @@ class RadarrClient:
             raise RadarrError(f"Appel Radarr echoue ({path}) : {exc}") from exc
         return response.json()
 
+    def list_movie_file_records(self, movie_id: int) -> list[dict[str, Any]]:
+        """`GET /api/v3/moviefile?movieId=...` brut (nom d'origine, voir original_names.py)."""
+        return self._get("/api/v3/moviefile", params={"movieId": movie_id})
+
     def list_movies(self) -> list[dict[str, Any]]:
         """`GET /api/v3/movie` brut."""
         return self._get("/api/v3/movie")

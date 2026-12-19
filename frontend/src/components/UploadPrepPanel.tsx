@@ -141,6 +141,8 @@ export default function UploadPrepPanel({
         tmdb_id: tmdbId ?? undefined,
         media_type: tmdbId ? (mediaType === "movie" ? "movie" : "tv") : undefined,
         fallback_title: title,
+        radarr_movie_id: radarrMovieId ?? undefined,
+        sonarr_series_id: sonarrSeriesId ?? undefined,
       });
       const job = await pollPreviewUntilTerminal(job_id);
       if (job.state === "done") {

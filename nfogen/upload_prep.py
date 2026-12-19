@@ -26,6 +26,7 @@ from . import (
     gapscan_config_store,
     gapscan_runner,
     mediainfo_cache,
+    original_names,
     slots,
     tracker_pacer,
     tracker_profile,
@@ -310,6 +311,7 @@ def _preview_season_pack(
     season_pack: SeasonPackRequest, profile: str,
     on_progress: Optional[Callable[[int, int], None]] = None,
     cancel_event: Optional[threading.Event] = None,
+    originals: Optional[dict[str, str]] = None,
 ) -> GroupProposal:
     """Un pack multi-saisons DEJA VALIDE (voir SeasonPackRequest) donne
     TOUJOURS un seul GroupProposal -- jamais de group_by_team() ici (les
@@ -348,9 +350,12 @@ def _preview_season_pack(
                     representative_meta = meta
             except Exception:
                 warnings.append(_extraction_warning(filename))
-            files.append(
-                ProposedFile(source_path=source_path, staged_name=f"S{season.season_number:02d}/{filename}")
-            )
+            original = originals.get(filename) if originals is not None else None
+            if originals is not None and original is None and UNKNOWN_ORIGINAL_NAME_WARNING not in warnings:
+                warnings.append(UNKNOWN_ORIGINAL_NAME_WARNING)
+            files.append(ProposedFile(
+                source_path=source_path, staged_name=f"S{season.season_number:02d}/{original or filename}",
+            ))
             processed += 1
             if on_progress is not None:
                 on_progress(processed, total)
@@ -410,6 +415,7 @@ def preview_upload(
     cancel_event: Optional[threading.Event] = None,
     tmdb_id: Optional[int] = None, media_type: Optional[str] = None,
     fallback_title: Optional[str] = None,
+    radarr_movie_id: Optional[int] = None, sonarr_series_id: Optional[int] = None,
 ) -> list[GroupProposal]:
     """Sans aucune ecriture disque : extrait les metadonnees (best-effort --
     une extraction illisible devient un avertissement, jamais un
@@ -441,6 +447,7 @@ def preview_upload(
             season_pack = replace(season_pack, title=title_override)
         group = _preview_season_pack(
             season_pack, profile, on_progress=on_progress, cancel_event=cancel_event,
+            originals=_original_names(radarr_movie_id, sonarr_series_id),
         )
         return [group]
 
@@ -487,6 +494,7 @@ def preview_upload(
     ]
     reencoded_flags: list[bool] = [bool(m.get("video_reencoded")) for m in metas]
     validator = get_validator(profile, "video")
+    originals = _original_names(radarr_movie_id, sonarr_series_id)
 
     proposals: list[GroupProposal] = []
     for index_group in group_by_team(filenames, hints):
@@ -511,6 +519,7 @@ def preview_upload(
             continue
 
         files: list[ProposedFile] = []
+        unknown_original = False
         for path, filename, hint, audio, reenc in zip(
             group_paths, group_filenames, group_hints, group_audio, group_reencoded,
         ):
@@ -519,7 +528,12 @@ def preview_upload(
                 title_override=title_override, audio_overrides=[audio], reencoded=[reenc],
             )
             base_name = single.name or pack.name
-            files.append(ProposedFile(source_path=path, staged_name=base_name + Path(filename).suffix))
+            original = originals.get(filename) if originals is not None else None
+            unknown_original = unknown_original or (originals is not None and original is None)
+            staged_name = original or base_name + Path(filename).suffix
+            files.append(ProposedFile(source_path=path, staged_name=staged_name))
+        if unknown_original:
+            warnings.append(UNKNOWN_ORIGINAL_NAME_WARNING)
 
         blocked = False
         if validator is not None:
@@ -545,6 +559,25 @@ def preview_upload(
 
 
 _CONFORMITY_PREFIX = "Non conforme C411 — "
+
+UNKNOWN_ORIGINAL_NAME_WARNING = (
+    "Nom d'origine inconnu : le fichier sera renommé au nom de la release. "
+    "Si c'est un reupload, renomme-le à la main avant d'uploader."
+)
+
+
+def _original_names(
+    radarr_movie_id: Optional[int], sonarr_series_id: Optional[int],
+) -> Optional[dict[str, str]]:
+    """Noms d'origine des fichiers d'un titre *arr (voir original_names.py) :
+    `None` hors *arr (aucun changement de nommage), `{}` si Radarr/Sonarr ne
+    repond pas (tout est alors inconnu, avec l'avertissement)."""
+    if radarr_movie_id is None and sonarr_series_id is None:
+        return None
+    try:
+        return original_names.fetch_original_names(radarr_movie_id, sonarr_series_id)
+    except original_names.OriginalNamesUnavailable:
+        return {}
 
 
 def _file_facts(path: str) -> Optional[dict]:

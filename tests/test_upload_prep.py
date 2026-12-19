@@ -2559,3 +2559,77 @@ def test_preview_slot_warning_does_not_block_commit(monkeypatch):
                         lambda **k: [_slot_result(["X.2020.MULTI.VF2.1080p.BluRay.AC3.5.1.x265-OTHER"])])
     assert upload_prep.slot_warnings([_SLOT_PATH], "c411")
     assert upload_prep.conformity_refusals([_SLOT_PATH], "c411") == []
+
+
+_KAAMELOTT = "/media/Kaamelott.2005.VFF.1080p.BluRay.AC3.x264-Dam.mkv"
+_UNKNOWN_ORIGINAL = (
+    "Nom d'origine inconnu : le fichier sera renommé au nom de la release. "
+    "Si c'est un reupload, renomme-le à la main avant d'uploader."
+)
+
+
+def test_preview_keeps_original_name_for_arr_file(monkeypatch):
+    from nfogen import original_names
+
+    monkeypatch.setattr(original_names, "fetch_original_names", lambda movie_id, series_id: {
+        "Kaamelott.2005.VFF.1080p.BluRay.AC3.x264-Dam.mkv": "Kaamelott.Original.Download-Dam.mkv",
+    })
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([_KAAMELOTT], radarr_movie_id=7)[0]
+    assert group.files[0].staged_name == "Kaamelott.Original.Download-Dam.mkv"
+    assert group.release_name.startswith("Kaamelott.")
+    assert _UNKNOWN_ORIGINAL not in group.warnings
+
+
+def test_preview_unknown_original_warns(monkeypatch):
+    from nfogen import original_names
+
+    monkeypatch.setattr(original_names, "fetch_original_names", lambda movie_id, series_id: {})
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([_KAAMELOTT], radarr_movie_id=7)[0]
+    assert group.files[0].staged_name == group.release_name + ".mkv"
+    assert group.warnings.count(_UNKNOWN_ORIGINAL) == 1
+
+
+def test_preview_arr_unreachable_warns(monkeypatch):
+    from nfogen import original_names
+
+    def boom(movie_id, series_id):
+        raise original_names.OriginalNamesUnavailable("Radarr injoignable")
+
+    monkeypatch.setattr(original_names, "fetch_original_names", boom)
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([_KAAMELOTT], radarr_movie_id=7)[0]
+    assert _UNKNOWN_ORIGINAL in group.warnings and group.blocked is False
+
+
+def test_preview_without_arr_ids_unchanged(monkeypatch):
+    from nfogen import original_names
+
+    def never(movie_id, series_id):
+        raise AssertionError("ne doit pas etre appele")
+
+    monkeypatch.setattr(original_names, "fetch_original_names", never)
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([_KAAMELOTT])[0]
+    assert group.files[0].staged_name == group.release_name + ".mkv"
+    assert _UNKNOWN_ORIGINAL not in group.warnings
+
+
+def test_season_pack_episode_original_names(monkeypatch):
+    from nfogen import original_names
+
+    monkeypatch.setattr(original_names, "fetch_original_names", lambda movie_id, series_id: {
+        "ep1.mkv": "Lucifer.S05E01.MULTI.1080p.WEB.x265-Frosties.mkv",
+    })
+    season_pack = SeasonPackRequest(
+        title="Lucifer", team="Frosties", is_full_series=True,
+        seasons=[SeasonPackSeasonFiles(
+            season_number=5, local_paths=["/media/S05/ep1.mkv", "/media/S05/ep2.mkv"],
+        )],
+    )
+    with patch("nfogen.upload_prep.extract.extract_video_metadata", return_value=_fake_metadata()):
+        group = preview_upload([], profile="c411", season_pack=season_pack, sonarr_series_id=3)[0]
+    assert group.files[0].staged_name == "S05/Lucifer.S05E01.MULTI.1080p.WEB.x265-Frosties.mkv"
+    assert group.files[1].staged_name == "S05/ep2.mkv"
+    assert group.warnings.count(_UNKNOWN_ORIGINAL) == 1

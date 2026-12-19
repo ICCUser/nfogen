@@ -59,6 +59,7 @@ def start(
     season_pack: Optional[upload_prep.SeasonPackRequest] = None,
     tmdb_id: Optional[int] = None, media_type: Optional[str] = None,
     fallback_title: Optional[str] = None,
+    radarr_movie_id: Optional[int] = None, sonarr_series_id: Optional[int] = None,
 ) -> str:
     """Cree la tache et la lance immediatement -- la validation des chemins
     (voir upload_prep._validate_known_source_paths) reste faite DANS
@@ -78,7 +79,7 @@ def start(
     def target(handle: task_manager.TaskHandle) -> None:
         _run(
             handle, local_paths, profile, title_override, season_pack,
-            tmdb_id, media_type, fallback_title,
+            tmdb_id, media_type, fallback_title, radarr_movie_id, sonarr_series_id,
         )
 
     title = title_override or fallback_title or _folder_name(local_paths)
@@ -104,6 +105,7 @@ def _run(
     title_override: Optional[str], season_pack: Optional[upload_prep.SeasonPackRequest],
     tmdb_id: Optional[int] = None, media_type: Optional[str] = None,
     fallback_title: Optional[str] = None,
+    radarr_movie_id: Optional[int] = None, sonarr_series_id: Optional[int] = None,
 ) -> None:
     job_id = handle.id
 
@@ -120,6 +122,7 @@ def _run(
             local_paths, profile=profile, title_override=title_override, season_pack=season_pack,
             on_progress=on_progress, cancel_event=handle.cancel_event,
             tmdb_id=tmdb_id, media_type=media_type, fallback_title=fallback_title,
+            radarr_movie_id=radarr_movie_id, sonarr_series_id=sonarr_series_id,
         )
         serialized = [_serialize_proposal(p) for p in proposals]
         # Registre d'abord : un lecteur qui voit l'etat metier terminal
