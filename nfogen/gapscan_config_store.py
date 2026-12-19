@@ -90,6 +90,7 @@ def write(
     qbittorrent_password: Optional[str] = None,
     qbittorrent_verify_ssl: Optional[bool] = None,
     tmdb_api_key: Optional[str] = None,
+    auto_seed: Optional[bool] = None,
 ) -> None:
     """Met a jour uniquement les champs fournis (`None` = inchange) -- jamais
     une reecriture complete. `profile` : les identifiants de TRACKER
@@ -110,6 +111,7 @@ def write(
         "qbittorrent_password": qbittorrent_password,
         "qbittorrent_verify_ssl": qbittorrent_verify_ssl,
         "tmdb_api_key": tmdb_api_key,
+        "auto_seed": auto_seed,
     }
     tracker_updates = {
         "api_key": tracker_api_key,
@@ -290,6 +292,11 @@ def effective_qbittorrent() -> Optional[tuple[str, str, str, bool]]:
     return (url, username, password, verify_ssl)
 
 
+def effective_auto_seed() -> bool:
+    """Seed automatique des titres mis en scene (desactive par defaut)."""
+    return _load().get("auto_seed") is True
+
+
 def effective_tmdb_api_key() -> Optional[str]:
     """Cle API TMDB (v3, parametre de requete `api_key`) -- GLOBALE, pas
     namespacee par profil de tracker (voir tmdb_client.py). `None` si non
@@ -323,4 +330,5 @@ def status(profile: str = "c411") -> dict[str, Any]:
         "qbittorrent_url": qbittorrent[0] if qbittorrent else None,
         "qbittorrent_verify_ssl": qbittorrent[3] if qbittorrent else True,
         "tmdb_configured": effective_tmdb_api_key() is not None,
+        "auto_seed": effective_auto_seed(),
     }

@@ -8,6 +8,7 @@ conserve en base avec le statut `interrupted`).
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import uuid
@@ -15,8 +16,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-from . import task_manager, upload_history_store, upload_prep
+from . import staged_seed_service, task_manager, upload_history_store, upload_prep
 from .cancellation import OperationCancelled
+
+logger = logging.getLogger("nfogen.commit_job_runner")
 
 
 class JobState(str, Enum):
@@ -157,6 +160,10 @@ def _run(
             upload_history_store.record(
                 key, kind="committed", release_name=release_name, staged_path=result.staged_path
             )
+        try:
+            staged_seed_service.seed_after_commit(result.torrent_path)
+        except Exception as exc:  # noqa: BLE001 -- le seed automatique ne fait jamais echouer la mise en scene
+            logger.warning("Seed automatique apres mise en scene en echec (%s)", type(exc).__name__)
         summary = {
             "release_name": result.release_name, "staged_path": result.staged_path,
             "torrent_path": result.torrent_path, "nfo_path": result.nfo_path,

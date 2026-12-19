@@ -1750,6 +1750,7 @@ def test_gapscan_config_reports_which_services_are_configured(reload_api):
         "qbittorrent_url": None,
         "qbittorrent_verify_ssl": True,
         "tmdb_configured": False,
+        "auto_seed": False,
     }
     # jamais la cle elle-meme dans la reponse, meme par accident.
     assert "SECRETC411" not in resp.text and "SECRETRADARR" not in resp.text
@@ -4638,3 +4639,49 @@ def test_upload_ready_excludes_on_tracker(reload_api, monkeypatch):
     ])
     body = client.get("/gapscan/library/upload-ready").json()
     assert sum(body["movie"]["slot_free"].values()) == 1
+
+
+def test_gapscan_config_auto_seed_roundtrip(reload_api):
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+    assert client.get("/gapscan/config").json()["auto_seed"] is False
+    assert client.put("/gapscan/config", json={"auto_seed": True}).json()["auto_seed"] is True
+    assert client.get("/gapscan/config").json()["auto_seed"] is True
+
+
+def test_staged_routes(reload_api, monkeypatch):
+    from nfogen.staged_titles import StagedTitle
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+    title = StagedTitle(release_name="F.2020-T", torrent_path="/st/F.2020-T.torrent", infohash="abc",
+                        staged_at=1.0, error=None)
+    monkeypatch.setattr(mod.staged_seed_service, "_titles", lambda: [title])
+    monkeypatch.setattr(mod.staged_seed_service, "_qbittorrent", lambda: None)
+    seeded = []
+    monkeypatch.setattr(mod.stage_seed_job_runner, "seed_one", lambda t, auto: seeded.append(auto) or "job-1")
+
+    body = client.get("/gapscan/staged").json()
+    assert body["items"][0]["release_name"] == "F.2020-T" and body["auto_seed"] is False
+    assert client.post("/gapscan/staged/abc/seed").json() == {"job_id": "job-1"}
+    assert client.post("/gapscan/staged/zzz/seed").status_code == 404
+    assert client.post("/gapscan/staged/seed-all").json() == {"job_ids": ["job-1"]}
+    assert seeded == [False, False]
+
+
+def test_staged_seed_unavailable_is_400(reload_api, monkeypatch):
+    from nfogen.staged_titles import StagedTitle
+
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+    title = StagedTitle(
+        release_name="F", torrent_path="/st/F.torrent", infohash="abc", staged_at=1.0, error=None,
+    )
+    monkeypatch.setattr(mod.staged_seed_service, "_titles", lambda: [title])
+
+    def unavailable(t, auto):
+        raise mod.stage_seed_job_runner.SeedUnavailable("qBittorrent non configuré.")
+
+    monkeypatch.setattr(mod.stage_seed_job_runner, "seed_one", unavailable)
+    resp = client.post("/gapscan/staged/abc/seed")
+    assert resp.status_code == 400 and "qBittorrent" in resp.json()["detail"]

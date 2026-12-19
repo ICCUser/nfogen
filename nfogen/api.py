@@ -78,6 +78,8 @@ try:
         mediainfo_scan_runner,
         on_tracker,
         seed_match_job_runner,
+        stage_seed_job_runner,
+        staged_seed_service,
         tracker_profile,
         upload_history_store,
         upload_prep,
@@ -1014,6 +1016,7 @@ def _start_library_sync() -> None:
         library_sync_runner.start(_LIBRARY_SYNC_INTERVAL_SECONDS)
         mediainfo_scan_runner.start()
         arr_webhook.start()
+        staged_seed_service.start_scheduler()
 
 
 # --------------------------------------------------------------------------- #
@@ -1106,6 +1109,7 @@ class GapscanConfigWriteRequest(BaseModel):
     qbittorrent_password: Optional[str] = None
     qbittorrent_verify_ssl: Optional[bool] = None
     tmdb_api_key: Optional[str] = None
+    auto_seed: Optional[bool] = None
 
 
 @app.put("/gapscan/config", dependencies=[Depends(require_token)])
@@ -1714,6 +1718,47 @@ def gapscan_library_refresh() -> dict[str, Any]:
             detail=attempt.last_attempt_error or "Synchronisation indisponible.",
         )
     return {"status": "ok", "synced_at": attempt.last_attempt_at, "total": len(items)}
+
+
+@app.get("/gapscan/staged", dependencies=[Depends(require_token)])
+def gapscan_staged() -> dict[str, Any]:
+    """Titres mis en scene (dossier de mise en scene) : a seeder ou en seed,
+    etat C411 memorise. Aucun appel au tracker."""
+    _require_gapscan_available()
+    return {**staged_seed_service.staged_overview(), "auto_seed": gapscan_config_store.effective_auto_seed()}
+
+
+@app.post("/gapscan/staged/recheck", dependencies=[Depends(require_token)])
+def gapscan_staged_recheck() -> dict[str, int]:
+    """Reverifie sur le tracker les titres en seed pas encore en ligne."""
+    _require_gapscan_available()
+    try:
+        return {"checked": staged_seed_service.recheck_c411(force=True)}
+    except TrackerBusy as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TorznabError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/gapscan/staged/seed-all", dependencies=[Depends(require_token)])
+def gapscan_staged_seed_all() -> dict[str, list[str]]:
+    _require_gapscan_available()
+    try:
+        return {"job_ids": staged_seed_service.seed_all()}
+    except stage_seed_job_runner.SeedUnavailable as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/gapscan/staged/{infohash}/seed", dependencies=[Depends(require_token)])
+def gapscan_staged_seed(infohash: str) -> dict[str, str]:
+    _require_gapscan_available()
+    title = staged_seed_service.find_title(infohash)
+    if title is None:
+        raise HTTPException(status_code=404, detail="Titre mis en scène inconnu.")
+    try:
+        return {"job_id": stage_seed_job_runner.seed_one(title, auto=False)}
+    except (stage_seed_job_runner.SeedUnavailable, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/gapscan/seed-queue", dependencies=[Depends(require_token)])

@@ -473,3 +473,22 @@ def test_queued_commit_cancelled_through_registry_is_mirrored(monkeypatch):
 
     gate.set()
     _wait_until_terminal(id1)
+
+
+def test_commit_success_survives_auto_seed_failure(monkeypatch):
+    _stub_resolve_staging_config(monkeypatch)
+    calls = []
+
+    def fake_commit_upload(release_name, files, profile, on_progress=None, cancel_event=None, **kwargs):
+        return CommitResult(
+            release_name=release_name, staged_path="p", torrent_path="/st/X.torrent", nfo_path="n",
+        )
+
+    def boom(torrent_path):
+        calls.append(torrent_path)
+        raise RuntimeError("qBittorrent injoignable")
+
+    monkeypatch.setattr("nfogen.commit_job_runner.upload_prep.commit_upload", fake_commit_upload)
+    monkeypatch.setattr("nfogen.commit_job_runner.staged_seed_service.seed_after_commit", boom)
+    status = _wait_until_terminal(commit_job_runner.start("X", FILES))
+    assert status["state"] == "done" and calls == ["/st/X.torrent"]
