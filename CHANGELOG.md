@@ -9,6 +9,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+## [3.3.0] - 2026-12-19
+
 ### Ajouté
 
 - Page « Mes seeds » : les titres mis en scène, à seeder ou en seed. « Seeder »

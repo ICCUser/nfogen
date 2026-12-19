@@ -228,7 +228,7 @@ def test_dashboard_route(monkeypatch):
     body = TestClient(app).get("/dashboard").json()
     assert set(body) == {"version", "started_at", "generated_at", "services", "stats",
                          "storage", "tasks", "recent_errors", "webhooks"}
-    assert body["version"] == "3.2.0"
+    assert body["version"] == "3.3.0"
 
 
 def test_http_client_request_lines_are_never_logged():
