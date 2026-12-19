@@ -74,7 +74,9 @@ def staged_overview() -> dict[str, Any]:
             "release_name": title.release_name,
             "infohash": title.infohash,
             "error": title.error,
-            "state": "seeding" if title.infohash and title.infohash in hashes else "to_seed",
+            # Un echec de verification laisse le torrent en pause dans le
+            # client : il reste "a seeder" tant que la raison n'est pas levee.
+            "state": "seeding" if title.infohash in hashes and not entry.get("reason") else "to_seed",
             "on_c411": entry.get("on_c411"),
             "reason": entry.get("reason"),
             "staged_at": title.staged_at,

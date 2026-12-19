@@ -100,9 +100,18 @@ def _run(
 ) -> None:
     infohash = title.infohash or ""
     try:
-        if any(t.get("hash") == infohash for t in qb.list_torrents()):
-            _record_seeded(title, auto)
-            handle.done({"already_in_client": True})
+        existing = next((t for t in qb.list_torrents() if t.get("hash") == infohash), None)
+        if existing is not None:
+            # Deja dans le client (ajoute a la main, ou reste en pause apres
+            # un echec) : on ne lance que s'il est complet.
+            complete = existing.get("progress") == 1.0
+            if complete and existing.get("state") not in qbittorrent_check.VERIFIED_MISMATCH_STATES:
+                qb.resume(infohash)
+                _record_seeded(title, auto)
+                handle.done({"already_in_client": True})
+            else:
+                staged_seed_store.record_failure(infohash, _MISMATCH_REASON)
+                handle.finish(task_manager.MISMATCH, {"warning": _MISMATCH_REASON})
             return
         torrent_bytes = Path(title.torrent_path).read_bytes()
         qb.add_torrent(

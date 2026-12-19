@@ -1231,7 +1231,17 @@ jamais mis en seed automatiquement pour ce mode. La file "À mettre en
 seed" ci-dessous reste utile pour les titres déjà envoyés AVANT ce
 changement, ou envoyés en brouillon.
 
-**Nouvelle file d'attente "À mettre en seed"** (`/seed-queue`) : liste
+**Remplacé par « Mes seeds »** (`/seeds`, `/seed-queue` y redirige) : la
+page liste les titres mis en scène (chaque `.torrent` du dossier de mise
+en scène), à seeder ou en seed, et les seede sans `.torrent` re-signé :
+le torrent créé par nfogen est ajouté en pause, vérifié à 100 %, puis
+lancé (`nfogen/stage_seed_job_runner.py`, tâche « Mise en seed »). État
+« En ligne sur C411 » par empreinte exacte (`nfogen/staged_seed_service.py`),
+seed automatique optionnel (`auto_seed`). La file et l'ajout manuel
+décrits ci-dessous sont retirés (`GET /gapscan/seed-queue`,
+`POST /gapscan/seed-queue/add`) ; historique conservé pour mémoire.
+
+**Ancienne file d'attente "À mettre en seed"** (`/seed-queue`) : liste
 les titres déjà envoyés à C411 (voir sous-projet 5) mais pas encore
 ajoutés à un client de seed (`GET /gapscan/seed-queue`, alimentée par
 `upload_history_store.pending_seed_entries()`). Pour chaque titre,

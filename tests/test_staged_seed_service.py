@@ -169,3 +169,11 @@ def test_seed_after_commit_disabled(monkeypatch):
     monkeypatch.setattr(stage_seed_job_runner, "seed_one", lambda t, auto: seeded.append(t))
     staged_seed_service.seed_after_commit("/st/Waiting.2021.1080p-T.torrent")
     assert seeded == []
+
+
+def test_overview_failed_title_stays_to_seed_even_if_paused_in_client(monkeypatch):
+    monkeypatch.setattr(staged_seed_service, "_qbittorrent", lambda: FakeQB(["aaa", "bbb"]))
+    staged_seed_store.record_failure("bbb", "Vérification qBittorrent incomplète")
+    items = {i["release_name"]: i for i in staged_seed_service.staged_overview()["items"]}
+    assert items["Waiting.2021.1080p-T"]["state"] == "to_seed"
+    assert items["Waiting.2021.1080p-T"]["reason"] == "Vérification qBittorrent incomplète"

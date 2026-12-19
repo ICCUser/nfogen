@@ -139,3 +139,18 @@ def test_seed_one_records_upload_history_when_known(monkeypatch, tmp_path):
     _use(monkeypatch, qb)
     _wait(stage_seed_job_runner.seed_one(_title(tmp_path), auto=True))
     assert upload_history_store.seeding_entry_for("Film.2020.1080p.BluRay.x265-T")["auto"] is True
+
+
+def test_seed_one_already_in_client_incomplete_is_mismatch(monkeypatch, tmp_path):
+    qb = FakeQB([[{"hash": "abc", "state": "missingFiles", "progress": 0.4}]])
+    _use(monkeypatch, qb)
+    task = _wait(stage_seed_job_runner.seed_one(_title(tmp_path), auto=False))
+    assert task["state"] == task_manager.MISMATCH
+    assert qb.resumed == [] and staged_seed_store.get_all()["abc"]["seeded_at"] is None
+
+
+def test_seed_one_already_in_client_paused_complete_resumes(monkeypatch, tmp_path):
+    qb = FakeQB([[{"hash": "abc", "state": "pausedUP", "progress": 1.0}]])
+    _use(monkeypatch, qb)
+    assert _wait(stage_seed_job_runner.seed_one(_title(tmp_path), auto=False))["state"] == task_manager.DONE
+    assert qb.resumed == ["abc"] and qb.added == []
