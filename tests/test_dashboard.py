@@ -162,12 +162,17 @@ def test_stats_counts_history_and_tasks(monkeypatch):
         with task_manager.track("commit", "ko"):
             raise RuntimeError("boom")
 
+    monkeypatch.setattr(
+        "nfogen.staged_seed_service.staged_overview",
+        lambda: {"items": [{"state": "to_seed"}, {"state": "to_seed"}, {"state": "seeding"}],
+                 "qbittorrent_error": None},
+    )
     st = dashboard.stats(now=now)
     assert st["sent_7d"] == 2
     assert st["sent_prev_7d"] == 1
     assert st["committed_7d"] == 1
     assert st["commit_success_7d"] == {"done": 1, "failed": 1}
-    assert st["seed_queue"] == 3  # A, B, C envoyes sans seeding
+    assert st["seed_queue"] == 2  # titres mis en scene "A seeder"
     assert st["gapscan_missing"] is None and st["gapscan_saved_at"] is None
     per_day = st["sent_per_day"]
     assert len(per_day) == 14

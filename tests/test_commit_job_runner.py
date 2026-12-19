@@ -262,11 +262,10 @@ def test_start_records_staged_path_for_later_seed_queue_lookup(monkeypatch, tmp_
     job_id = commit_job_runner.start("R", FILES, media_type="movie", radarr_movie_id=42)
     _wait_until_terminal(job_id)
 
-    upload_history_store.record(
-        upload_history_store.processed_key("movie", 42, None), kind="sent", release_name="R"
-    )
-    entries = upload_history_store.pending_seed_entries()
-    assert entries[0]["staged_path"] == str(tmp_path / "staging" / "R.mkv")
+    key = upload_history_store.processed_key("movie", 42, None)
+    rows = dict(upload_history_store._rows())
+    staged = rows[upload_history_store.key_str(key)]["committed"]["staged_path"]
+    assert staged == str(tmp_path / "staging" / "R.mkv")
 
 
 # --------------------------------------------------------------------------- #

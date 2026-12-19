@@ -132,8 +132,8 @@ def test_imports_each_legacy_file(tmp_path, monkeypatch):
 
     assert upload_history_store.is_processed(("movie", 42))
     assert upload_history_store.last_processed_at(("movie", 42)) == 1700000200.0
-    pending = upload_history_store.pending_seed_entries()
-    assert [p["staged_path"] for p in pending] == ["/staging/Inception"]
+    rows = upload_history_store._rows()
+    assert [e["committed"]["staged_path"] for _k, e in rows if "committed" in e] == ["/staging/Inception"]
 
     for path in files.values():
         assert not path.exists()

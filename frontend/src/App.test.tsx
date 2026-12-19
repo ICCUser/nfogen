@@ -9,6 +9,8 @@ vi.mock("./api/client", () => ({
   gapscanStatus: vi.fn(),
   libraryResults: vi.fn(),
   getTasks: vi.fn(),
+  getStagedTitles: vi.fn(),
+  seedStatus: vi.fn(),
   UNAUTHORIZED_EVENT: "nfogen:unauthorized",
   createAccount: vi.fn(),
 }));
@@ -25,7 +27,9 @@ vi.mock("./api/settings", () => ({
 }));
 
 import { getAuthStatus, logout } from "./api/settings";
-import { gapscanConfig, gapscanStatus, getTasks, libraryResults, listAllProfiles, readManagedProfile } from "./api/client";
+import {
+  gapscanConfig, gapscanStatus, getStagedTitles, getTasks, libraryResults, listAllProfiles, readManagedProfile, seedStatus,
+} from "./api/client";
 import App from "./App";
 
 beforeEach(() => {
@@ -51,6 +55,8 @@ beforeEach(() => {
   });
   vi.mocked(libraryResults).mockResolvedValue({ items: [], total: 0, season_packs: [] });
   vi.mocked(getTasks).mockResolvedValue({ active: [], queued: [], recent: [], pacers: {} });
+  vi.mocked(getStagedTitles).mockResolvedValue({ items: [], qbittorrent_error: null, auto_seed: false });
+  vi.mocked(seedStatus).mockResolvedValue([]);
 });
 
 describe("App", () => {
@@ -82,13 +88,22 @@ describe("App", () => {
     expect(screen.queryByRole("link", { name: /^Scan /i })).not.toBeInTheDocument();
   });
 
-  it("affiche un lien de navigation vers la file de seed (AUTOMATION.md, sous-projet 6)", async () => {
+  it("affiche un lien de navigation vers Mes seeds", async () => {
     render(
       <MemoryRouter initialEntries={["/library"]}>
         <App />
       </MemoryRouter>,
     );
-    expect(await screen.findByRole("link", { name: /À mettre en seed/i })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Mes seeds/i })).toBeInTheDocument();
+  });
+
+  it("/seed-queue redirige vers /seeds", async () => {
+    render(
+      <MemoryRouter initialEntries={["/seed-queue"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("heading", { name: "Mes seeds", level: 1 })).toBeInTheDocument();
   });
 
   it("sert la page Tâches sur /taches", async () => {

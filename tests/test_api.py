@@ -3500,55 +3500,9 @@ def test_gapscan_run_defaults_to_c411_profile_when_none_given(reload_api, monkey
 
 
 # --------------------------------------------------------------------------- #
-# GET/POST /gapscan/seed-queue (AUTOMATION.md, sous-projet 6) : mise en seed
-# apres upload -- import manuel du .torrent re-signe (aucune API C411 ne
-# permet de le recuperer automatiquement, verifie en conditions reelles).
+# GET /gapscan/seed-status : lecture seule
+# de ce qui est actuellement en seed sur qBittorrent.
 # --------------------------------------------------------------------------- #
-class _FakeQBittorrentClient:
-    instances: list["_FakeQBittorrentClient"] = []
-
-    def __init__(self, *args, **kwargs):
-        self.args = args
-        self.added: list[tuple] = []
-        _FakeQBittorrentClient.instances.append(self)
-
-    def add_torrent(self, torrent_bytes, save_path, filename="release.torrent"):
-        self.added.append((torrent_bytes, save_path, filename))
-
-    def close(self):
-        pass
-
-
-def test_gapscan_seed_queue_lists_pending_entries(reload_api, tmp_path):
-    mod = reload_api(
-        NFOGEN_API_TOKEN=None,
-    )
-    mod.upload_history_store.record(
-        ("movie", 42), kind="committed", release_name="R", staged_path=str(tmp_path / "staging" / "R.mkv")
-    )
-    mod.upload_history_store.record(("movie", 42), kind="sent", release_name="R")
-    client = TestClient(mod.app)
-
-    resp = client.get("/gapscan/seed-queue")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert len(body) == 1
-    assert body[0]["release_name"] == "R"
-
-
-def test_gapscan_seed_queue_add_400_without_qbittorrent_configured(reload_api, tmp_path):
-    mod = reload_api(
-        NFOGEN_API_TOKEN=None,
-    )
-    client = TestClient(mod.app)
-    resp = client.post(
-        "/gapscan/seed-queue/add",
-        data={"key": '["movie",42]'},
-        files={"torrent": ("R.torrent", b"data", "application/x-bittorrent")},
-    )
-    assert resp.status_code == 400
-
-
 def _configure_qbittorrent(client: TestClient) -> None:
     put = client.put(
         "/gapscan/config",
@@ -3560,108 +3514,6 @@ def _configure_qbittorrent(client: TestClient) -> None:
     assert put.status_code == 200
 
 
-def test_gapscan_seed_queue_add_success(reload_api, monkeypatch, tmp_path):
-    mod = reload_api(
-        NFOGEN_API_TOKEN=None,
-    )
-    client = TestClient(mod.app)
-    _configure_qbittorrent(client)
-
-    staged_path = str(tmp_path / "staging" / "R.mkv")
-    mod.upload_history_store.record(
-        ("movie", 42), kind="committed", release_name="R", staged_path=staged_path
-    )
-    mod.upload_history_store.record(("movie", 42), kind="sent", release_name="R")
-
-    _FakeQBittorrentClient.instances.clear()
-    monkeypatch.setattr(mod, "QBittorrentClient", _FakeQBittorrentClient)
-
-    key = mod.upload_history_store.key_str(("movie", 42))
-    resp = client.post(
-        "/gapscan/seed-queue/add",
-        data={"key": key},
-        files={"torrent": ("R.torrent", b"torrent-bytes", "application/x-bittorrent")},
-    )
-
-    assert resp.status_code == 200
-    assert _FakeQBittorrentClient.instances[0].added == [
-        (b"torrent-bytes", str(tmp_path / "staging"), "R.torrent")
-    ]
-    # Marque "seeding" : disparait de la file d'attente.
-    assert client.get("/gapscan/seed-queue").json() == []
-
-
-def test_gapscan_seed_queue_add_404_unknown_key(reload_api, tmp_path):
-    mod = reload_api(
-        NFOGEN_API_TOKEN=None,
-    )
-    client = TestClient(mod.app)
-    _configure_qbittorrent(client)
-
-    resp = client.post(
-        "/gapscan/seed-queue/add",
-        data={"key": '["movie",999]'},
-        files={"torrent": ("R.torrent", b"x", "application/x-bittorrent")},
-    )
-    assert resp.status_code == 404
-
-
-def test_gapscan_seed_queue_add_400_missing_staged_path(reload_api, tmp_path):
-    mod = reload_api(
-        NFOGEN_API_TOKEN=None,
-    )
-    client = TestClient(mod.app)
-    _configure_qbittorrent(client)
-    # "sent" sans "committed" prealable -- staged_path introuvable.
-    mod.upload_history_store.record(("movie", 42), kind="sent", release_name="R")
-    key = mod.upload_history_store.key_str(("movie", 42))
-
-    resp = client.post(
-        "/gapscan/seed-queue/add",
-        data={"key": key},
-        files={"torrent": ("R.torrent", b"x", "application/x-bittorrent")},
-    )
-    assert resp.status_code == 400
-
-
-def test_gapscan_seed_queue_add_400_on_qbittorrent_error(reload_api, monkeypatch, tmp_path):
-    mod = reload_api(
-        NFOGEN_API_TOKEN=None,
-    )
-    client = TestClient(mod.app)
-    _configure_qbittorrent(client)
-
-    staged_path = str(tmp_path / "staging" / "R.mkv")
-    mod.upload_history_store.record(
-        ("movie", 42), kind="committed", release_name="R", staged_path=staged_path
-    )
-    mod.upload_history_store.record(("movie", 42), kind="sent", release_name="R")
-
-    class _FailingQBittorrentClient:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def add_torrent(self, *args, **kwargs):
-            raise mod.QBittorrentError("connexion refusée")
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(mod, "QBittorrentClient", _FailingQBittorrentClient)
-    key = mod.upload_history_store.key_str(("movie", 42))
-
-    resp = client.post(
-        "/gapscan/seed-queue/add",
-        data={"key": key},
-        files={"torrent": ("R.torrent", b"x", "application/x-bittorrent")},
-    )
-    assert resp.status_code == 400
-
-
-# --------------------------------------------------------------------------- #
-# GET /gapscan/seed-status : lecture seule
-# de ce qui est actuellement en seed sur qBittorrent.
-# --------------------------------------------------------------------------- #
 class _FakeQBittorrentClientWithTorrents:
     def __init__(self, *args, **kwargs):
         pass
@@ -4685,3 +4537,10 @@ def test_staged_seed_unavailable_is_400(reload_api, monkeypatch):
     monkeypatch.setattr(mod.stage_seed_job_runner, "seed_one", unavailable)
     resp = client.post("/gapscan/staged/abc/seed")
     assert resp.status_code == 400 and "qBittorrent" in resp.json()["detail"]
+
+
+def test_seed_queue_add_removed(reload_api):
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+    assert client.post("/gapscan/seed-queue/add").status_code in (404, 405)
+    assert client.get("/gapscan/seed-queue").status_code in (404, 405)

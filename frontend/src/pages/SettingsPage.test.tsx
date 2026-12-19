@@ -62,6 +62,7 @@ const CONFIGURED: GapscanConfig = {
   qbittorrent_url: null,
   qbittorrent_verify_ssl: true,
   tmdb_configured: false,
+  auto_seed: false,
 };
 
 function renderPage() {
@@ -274,6 +275,18 @@ describe("SettingsPage - configuration globale (Sonarr/Radarr/qBittorrent/TMDB)"
       expect.objectContaining({ qbittorrent_verify_ssl: false }),
       "c411",
     );
+  });
+
+  it("Réglages envoie auto_seed", async () => {
+    const user = userEvent.setup();
+    vi.mocked(gapscanConfigWrite).mockResolvedValue({ ...CONFIGURED, auto_seed: true });
+
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /Configuration globale/ }));
+    await user.click(screen.getByLabelText("Seeder automatiquement chaque titre dès sa mise en scène"));
+    await user.click(screen.getAllByRole("button", { name: "Enregistrer" }).at(-1)!);
+
+    expect(gapscanConfigWrite).toHaveBeenCalledWith(expect.objectContaining({ auto_seed: true }), "c411");
   });
 
   it("enregistre la cle API TMDB via le formulaire de configuration globale", async () => {

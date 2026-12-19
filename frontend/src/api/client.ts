@@ -19,7 +19,7 @@ import type {
   SeasonPackRequest,
   SeedingTorrent,
   SeedMatchJob,
-  SeedQueueEntry,
+  StagedOverview,
   SendToTrackerResult,
   TasksResponse,
   DashboardResponse,
@@ -504,20 +504,24 @@ export function resumeMediainfo(): Promise<MediainfoScanStatus> {
   return request<MediainfoScanStatus>("/gapscan/mediainfo/resume", { method: "POST" });
 }
 
-/** GET /gapscan/seed-queue : titres envoyes a C411 mais pas encore
- * ajoutes a un client de seed (AUTOMATION.md, sous-projet 6). */
-export function seedQueue(): Promise<SeedQueueEntry[]> {
-  return request<SeedQueueEntry[]>("/gapscan/seed-queue");
+/** GET /gapscan/staged : titres mis en scene, a seeder ou en seed. */
+export function getStagedTitles(): Promise<StagedOverview> {
+  return request<StagedOverview>("/gapscan/staged");
 }
 
-/** POST /gapscan/seed-queue/add : ajoute le .torrent RE-SIGNE (deja
- * telecharge manuellement par l'utilisateur) au client de seed, pointe
- * sur le contenu deja en scene. */
-export function addToSeedQueue(key: string, file: File): Promise<{ status: string }> {
-  const formData = new FormData();
-  formData.set("key", key);
-  formData.set("torrent", file);
-  return request<{ status: string }>("/gapscan/seed-queue/add", { method: "POST", body: formData });
+/** POST /gapscan/staged/recheck : reverifie sur le tracker les titres en
+ * seed pas encore en ligne. */
+export function recheckStaged(): Promise<{ checked: number }> {
+  return request<{ checked: number }>("/gapscan/staged/recheck", { method: "POST" });
+}
+
+export function seedStaged(infohash: string): Promise<{ job_id: string }> {
+  return request<{ job_id: string }>(`/gapscan/staged/${encodeURIComponent(infohash)}/seed`, { method: "POST" });
+}
+
+/** POST /gapscan/staged/seed-all : une tache par titre, a la suite. */
+export function seedAllStaged(): Promise<{ job_ids: string[] }> {
+  return request<{ job_ids: string[] }>("/gapscan/staged/seed-all", { method: "POST" });
 }
 
 /** GET /gapscan/seed-status : ce qui est actuellement en seed sur

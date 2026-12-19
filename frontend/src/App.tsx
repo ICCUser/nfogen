@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { UNAUTHORIZED_EVENT } from "./api/client";
 import { type AuthStatus, getAuthStatus } from "./api/settings";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -10,7 +10,7 @@ import GeneratePage from "./pages/GeneratePage";
 import LibraryPage from "./pages/LibraryPage";
 import ProfilesListPage from "./pages/ProfilesListPage";
 import ProfileEditorPage from "./pages/ProfileEditorPage";
-import SeedQueuePage from "./pages/SeedQueuePage";
+import MySeedsPage from "./pages/MySeedsPage";
 import SettingsPage from "./pages/SettingsPage";
 import TasksPage from "./pages/TasksPage";
 import { ProfileProvider } from "./ProfileContext";
@@ -68,7 +68,8 @@ function AppShell({ canLogout, onLoggedOut }: { canLogout: boolean; onLoggedOut:
               <Route path="/profiles/:name" element={<ProfileEditorPage mode="edit" />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/library" element={<LibraryPage />} />
-              <Route path="/seed-queue" element={<SeedQueuePage />} />
+              <Route path="/seeds" element={<MySeedsPage />} />
+              <Route path="/seed-queue" element={<Navigate to="/seeds" replace />} />
               {/* "/taches" : l'API sert deja GET /tasks (repli SPA masque au rechargement). */}
               <Route path="/taches" element={<TasksPage />} />
               <Route path="/tableau-de-bord" element={<DashboardPage />} />

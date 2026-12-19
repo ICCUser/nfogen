@@ -39,10 +39,21 @@ from . import (
     tmdb_client,
     tracker_pacer,
     tracker_profile,
-    upload_history_store,
 )
 
 logger = logging.getLogger("nfogen.dashboard")
+
+
+def _staged_to_seed() -> int:
+    """Titres mis en scene "A seeder" (voir staged_seed_service) ; 0 si
+    l'etat est illisible -- le tableau de bord ne plante jamais."""
+    try:
+        from . import staged_seed_service
+
+        return sum(1 for i in staged_seed_service.staged_overview()["items"] if i["state"] == "to_seed")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Comptage des titres a seeder impossible (%s)", type(exc).__name__)
+        return 0
 
 CHECK_TIMEOUT_SECONDS = 5.0
 CACHE_SECONDS = 60.0
@@ -330,7 +341,7 @@ def stats(now: Optional[float] = None) -> dict[str, Any]:
         "commit_success_7d": _commit_success(week_ago),
         "gapscan_missing": missing,
         "gapscan_saved_at": saved_at,
-        "seed_queue": len(upload_history_store.pending_seed_entries()),
+        "seed_queue": _staged_to_seed(),
         "sent_per_day": _per_day(sent, datetime.fromtimestamp(now).date()),
     }
 

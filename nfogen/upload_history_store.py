@@ -115,8 +115,7 @@ def record(
     `staged_path` (optionnel, sous-projet 6) : chemin de mise en scene --
     enregistre avec l'entree "committed", permet de retrouver le contenu
     DEJA en scene bien apres le Confirmer d'origine (la moderation C411
-    n'est pas immediate), meme apres un redemarrage du serveur nfogen.
-    Voir pending_seed_entries()."""
+    n'est pas immediate), meme apres un redemarrage du serveur nfogen."""
     try:
         value: dict[str, Any] = {"release_name": release_name, "at": at if at is not None else time.time()}
         if staged_path is not None:
@@ -159,46 +158,6 @@ def last_processed_at(key: tuple) -> Optional[float]:
         return row[0] if row else None
     except (sqlite3.Error, db.DatabaseUnavailable):
         return None
-
-
-def pending_seed_entries() -> list[dict[str, Any]]:
-    """Titres marques "sent" (Envoyer a C411 reussi) sans entree "seeding"
-    correspondante -- utilise par GET /gapscan/seed-queue (AUTOMATION.md,
-    sous-projet 6). Chaque entree : `key` (chaine opaque, a repasser telle
-    quelle a l'ajout), `media_type` ("movie"/"series", deduit directement
-    du premier element de la cle decodee), `release_name`, `staged_path`
-    (depuis l'entree "committed" -- `None` si absente, ex. enregistree
-    avant l'ajout de ce champ), `sent_at`."""
-    try:
-        rows = db.connect().execute("SELECT key, data FROM upload_history ORDER BY rowid").fetchall()
-    except (sqlite3.Error, db.DatabaseUnavailable):
-        return []
-    pending: list[dict[str, Any]] = []
-    for key_string, raw in rows:
-        try:
-            entry = json.loads(raw)
-        except (json.JSONDecodeError, TypeError, ValueError):
-            continue
-        if not isinstance(entry, dict):
-            continue
-        sent = entry.get("sent")
-        if sent is None or "seeding" in entry:
-            continue
-        try:
-            decoded = json.loads(key_string)
-        except (json.JSONDecodeError, TypeError, ValueError):
-            continue
-        committed = entry.get("committed") or {}
-        pending.append(
-            {
-                "key": key_string,
-                "media_type": decoded[0] if decoded else None,
-                "release_name": sent.get("release_name"),
-                "staged_path": committed.get("staged_path"),
-                "sent_at": sent.get("at"),
-            }
-        )
-    return pending
 
 
 def _rows() -> list[tuple[str, dict[str, Any]]]:

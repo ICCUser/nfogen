@@ -22,13 +22,15 @@ import {
   resumeMediainfo,
   listAllProfiles,
   listCommitJobs,
-  addToSeedQueue,
   clearGapscanLog,
   prepareUploadCommit,
   prepareUploadPreview,
   previewGenerate,
   proposeReleaseName,
-  seedQueue,
+  getStagedTitles,
+  recheckStaged,
+  seedAllStaged,
+  seedStaged,
   seedStatus,
   sendToTracker,
   writeManagedProfile,
@@ -624,33 +626,29 @@ describe("libraryResults", () => {
   });
 });
 
-describe("seedQueue / addToSeedQueue (AUTOMATION.md, sous-projet 6)", () => {
-  it("seedQueue GET /gapscan/seed-queue", async () => {
-    const entries = [
-      { key: '["movie",42]', media_type: "movie", release_name: "R", staged_path: "/staging/R.mkv", sent_at: 1700000000 },
-    ];
-    vi.mocked(fetch).mockResolvedValue(jsonResponse(entries));
-
-    const result = await seedQueue();
-
-    expect(result).toEqual(entries);
-    const [url] = vi.mocked(fetch).mock.calls[0];
-    expect(url).toContain("/gapscan/seed-queue");
+describe("titres mis en scène (Mes seeds)", () => {
+  it("getStagedTitles GET /gapscan/staged", async () => {
+    const body = { items: [], qbittorrent_error: null, auto_seed: false };
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(body));
+    expect(await getStagedTitles()).toEqual(body);
+    expect(vi.mocked(fetch).mock.calls[0][0]).toContain("/gapscan/staged");
   });
 
-  it("addToSeedQueue POST en multipart avec key et torrent", async () => {
-    vi.mocked(fetch).mockResolvedValue(jsonResponse({ status: "added" }));
-    const file = new File([new Uint8Array([1, 2, 3])], "R.torrent");
-
-    const result = await addToSeedQueue('["movie",42]', file);
-
-    expect(result).toEqual({ status: "added" });
+  it("seedStaged POST /gapscan/staged/{infohash}/seed", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ job_id: "j1" }));
+    expect(await seedStaged("abc")).toEqual({ job_id: "j1" });
     const [url, init] = vi.mocked(fetch).mock.calls[0];
-    expect(url).toContain("/gapscan/seed-queue/add");
-    expect((init as RequestInit).body).toBeInstanceOf(FormData);
-    const body = (init as RequestInit).body as FormData;
-    expect(body.get("key")).toBe('["movie",42]');
-    expect(body.get("torrent")).toBe(file);
+    expect(url).toContain("/gapscan/staged/abc/seed");
+    expect((init as RequestInit).method).toBe("POST");
+  });
+
+  it("seedAllStaged et recheckStaged", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ job_ids: ["j1"] }));
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ checked: 2 }));
+    expect(await seedAllStaged()).toEqual({ job_ids: ["j1"] });
+    expect(await recheckStaged()).toEqual({ checked: 2 });
+    expect(vi.mocked(fetch).mock.calls[0][0]).toContain("/gapscan/staged/seed-all");
+    expect(vi.mocked(fetch).mock.calls[1][0]).toContain("/gapscan/staged/recheck");
   });
 });
 

@@ -460,9 +460,9 @@ export default function DashboardPage() {
                     : "aucune cette semaine"
                 }
               />
-              <Kpi label="File à seeder" value={String(data.stats.seed_queue)}>
-                <Link to="/seed-queue" className="mt-1 inline-block text-xs text-accent underline-offset-2 hover:underline">
-                  Voir la file
+              <Kpi label="À seeder" value={String(data.stats.seed_queue)}>
+                <Link to="/seeds" className="mt-1 inline-block text-xs text-accent underline-offset-2 hover:underline">
+                  Voir Mes seeds
                 </Link>
               </Kpi>
             </div>

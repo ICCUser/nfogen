@@ -97,7 +97,7 @@ describe("DashboardPage", () => {
     expect(within(week).getByText("1,2 To libres")).toBeInTheDocument();
     expect(within(week).getByText("48,0 Mo")).toBeInTheDocument();
     expect(within(week).getByRole("img", { name: /14 jours : 13 au total/ })).toBeInTheDocument();
-    expect(within(week).getByRole("link", { name: "Voir la file" })).toHaveAttribute("href", "/seed-queue");
+    expect(within(week).getByRole("link", { name: "Voir Mes seeds" })).toHaveAttribute("href", "/seeds");
 
     const errors = screen.getByRole("region", { name: "Dernières erreurs" });
     expect(within(errors).getByText("Prévisualisation")).toBeInTheDocument();

@@ -9,6 +9,33 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Ajouté
+
+- Page « Mes seeds » : les titres mis en scène, à seeder ou en seed. « Seeder »
+  ajoute le `.torrent` en pause à qBittorrent, attend une vérification à
+  100 % puis le lance ; sinon le torrent reste en pause avec la raison.
+  Les titres en seed indiquent s'ils sont en ligne sur C411.
+- Seed automatique de chaque titre dès sa mise en scène (Réglages, section
+  qBittorrent, désactivé par défaut), avec une passe de rattrapage toutes
+  les 30 minutes.
+- Bibliothèque : statut « Déjà sur C411 » pour un fichier local de même
+  taille exacte qu'une release du tracker ; il remplace le verdict de slot.
+- Reupload depuis Radarr/Sonarr : le fichier mis en scène garde son nom
+  d'origine quand il est connu.
+- UNRATED et 3D reconnues comme versions spéciales.
+- Conformité : seuils de débit HDLight (1080p) et 4KLight (2160p) par codec.
+
+### Modifié
+
+- Pied de page de la présentation : lien vers le dépôt du projet.
+- Tableau de bord : la carte « À seeder » compte les titres mis en scène à
+  seeder et ouvre « Mes seeds ».
+
+### Retiré
+
+- Ajout manuel d'un `.torrent` re-signé (`GET /gapscan/seed-queue`,
+  `POST /gapscan/seed-queue/add`) ; `/seed-queue` redirige vers `/seeds`.
+
 ## [3.2.0] - 2026-12-18
 
 ### Ajouté

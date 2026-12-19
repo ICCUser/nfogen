@@ -34,7 +34,7 @@ describe("Sidebar", () => {
     );
     expect(screen.getByRole("link", { name: /Générer/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Bibliothèque/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /À mettre en seed/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Mes seeds/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Tâches/i })).toHaveAttribute("href", "/taches");
     expect(screen.getByRole("link", { name: /Profils/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Réglages/i })).toBeInTheDocument();

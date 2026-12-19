@@ -46,6 +46,7 @@ export default function SettingsPage() {
   const [qbittorrentUsername, setQbittorrentUsername] = useState("");
   const [qbittorrentPassword, setQbittorrentPassword] = useState("");
   const [qbittorrentVerifySsl, setQbittorrentVerifySsl] = useState(true);
+  const [autoSeed, setAutoSeed] = useState(false);
   const [tmdbApiKey, setTmdbApiKey] = useState("");
 
   useEffect(() => {
@@ -61,6 +62,7 @@ export default function SettingsPage() {
         setStagingDir(c.staging_dir ?? "");
         setQbittorrentUrl(c.qbittorrent_url ?? "");
         setQbittorrentVerifySsl(c.qbittorrent_verify_ssl ?? true);
+        setAutoSeed(c.auto_seed ?? false);
         if (!c.sonarr_configured && !c.radarr_configured) setShowGlobalConfigForm(true);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,6 +90,7 @@ export default function SettingsPage() {
       // represente toujours une valeur explicite (pas d'etat "vide") --
       // toujours envoyee.
       fields.qbittorrent_verify_ssl = qbittorrentVerifySsl;
+      fields.auto_seed = autoSeed;
       // Contrairement aux cles/URLs ci-dessus, un dictionnaire vide est une
       // valeur explicite valide ("aucun mapping") : toujours envoye.
       fields.sonarr_path_mappings = sonarrPathMappings;
@@ -534,6 +537,10 @@ export default function SettingsPage() {
                     du certificat est ignorée.
                   </p>
                 )}
+                <label className="flex items-center gap-2 text-sm font-medium text-ink-dim">
+                  <input type="checkbox" checked={autoSeed} onChange={(e) => setAutoSeed(e.target.checked)} />
+                  Seeder automatiquement chaque titre dès sa mise en scène
+                </label>
                 <label className="block text-sm font-medium text-ink-dim">
                   Clé API TMDB
                   <input

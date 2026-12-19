@@ -79,7 +79,8 @@ def test_record_merges_kinds():
     key = ("movie", 42)
     upload_history_store.record(key, kind="committed", release_name="R", staged_path="/staging/R.mkv")
     upload_history_store.record(key, kind="sent", release_name="R")
-    assert upload_history_store.pending_seed_entries()[0]["staged_path"] == "/staging/R.mkv"
+    entry = dict(upload_history_store._rows())[upload_history_store.key_str(key)]
+    assert entry["committed"]["staged_path"] == "/staging/R.mkv" and "sent" in entry
 
 
 def test_concurrent_records_do_not_lose_entries():
@@ -121,51 +122,16 @@ def test_import_entries_merges_on_given_connection():
     assert upload_history_store.last_processed_at(("movie", 5)) == 30.0
 
 
-def test_pending_seed_entries_empty_when_db_unusable(tmp_path, monkeypatch):
+def test_release_name_lookups_empty_when_db_unusable(tmp_path, monkeypatch):
     _break_db(tmp_path, monkeypatch)
-    assert upload_history_store.pending_seed_entries() == []
+    assert upload_history_store.key_for_release_name("R") is None
+    assert upload_history_store.seeding_entry_for("R") is None
 
 
-# --------------------------------------------------------------------------- #
-# staged_path + pending_seed_entries (AUTOMATION.md, sous-projet 6) : mise en
-# seed apres upload -- retrouver le contenu deja en scene bien apres le
-# Confirmer d'origine (la moderation C411 n'est pas immediate).
-# --------------------------------------------------------------------------- #
-def test_pending_seed_entries_lists_sent_without_seeding():
+def test_key_for_release_name_finds_entry():
     key = ("movie", 42)
     upload_history_store.record(key, kind="committed", release_name="R", staged_path="/staging/R.mkv")
-    upload_history_store.record(key, kind="sent", release_name="R")
-
-    entries = upload_history_store.pending_seed_entries()
-
-    assert len(entries) == 1
-    assert entries[0]["key"] == upload_history_store.key_str(key)
-    assert entries[0]["media_type"] == "movie"
-    assert entries[0]["release_name"] == "R"
-    assert entries[0]["staged_path"] == "/staging/R.mkv"
-    assert entries[0]["sent_at"] is not None
+    assert upload_history_store.key_for_release_name("R") == key
+    assert upload_history_store.key_for_release_name("Autre") is None
 
 
-def test_pending_seed_entries_excludes_titles_never_sent():
-    key = ("movie", 42)
-    upload_history_store.record(key, kind="committed", release_name="R", staged_path="/staging/R.mkv")
-    assert upload_history_store.pending_seed_entries() == []
-
-
-def test_pending_seed_entries_excludes_titles_already_seeding():
-    key = ("movie", 42)
-    upload_history_store.record(key, kind="committed", release_name="R", staged_path="/staging/R.mkv")
-    upload_history_store.record(key, kind="sent", release_name="R")
-    upload_history_store.record(key, kind="seeding", release_name="R")
-    assert upload_history_store.pending_seed_entries() == []
-
-
-def test_pending_seed_entries_series_media_type_and_staged_path_none_when_absent():
-    key = ("series", 7, 2)
-    # Jamais de "committed" enregistre avec staged_path pour cette cle.
-    upload_history_store.record(key, kind="sent", release_name="Show.S02")
-
-    entries = upload_history_store.pending_seed_entries()
-
-    assert entries[0]["media_type"] == "series"
-    assert entries[0]["staged_path"] is None

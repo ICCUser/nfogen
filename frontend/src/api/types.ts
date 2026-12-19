@@ -213,6 +213,8 @@ export interface GapscanConfig {
   qbittorrent_url: string | null;
   qbittorrent_verify_ssl: boolean;
   tmdb_configured: boolean;
+  /** Seed automatique de chaque titre des sa mise en scene. */
+  auto_seed?: boolean;
 }
 
 /** PUT /gapscan/config : chaque champ omis reste inchange cote serveur.
@@ -235,6 +237,7 @@ export interface GapscanConfigWrite {
   qbittorrent_password?: string;
   qbittorrent_verify_ssl?: boolean;
   tmdb_api_key?: string;
+  auto_seed?: boolean;
 }
 
 // --------------------------------------------------------------------------- //
@@ -377,17 +380,30 @@ export interface SeasonPackRequest {
 }
 
 // --------------------------------------------------------------------------- //
-// File d'attente de mise en seed (AUTOMATION.md, sous-projet 6) : titres
-// envoyes a C411 mais pas encore ajoutes a un client de seed. Import
-// manuel du .torrent re-signe -- aucune API C411 ne permet de le
-// recuperer automatiquement (verifie en conditions reelles, 2026-09-06).
+// Mes seeds : titres mis en scene (un .torrent cree par nfogen dans le
+// dossier de mise en scene), a seeder ou deja en seed dans qBittorrent.
 // --------------------------------------------------------------------------- //
-export interface SeedQueueEntry {
-  key: string;
-  media_type: "movie" | "series";
+export interface StagedTitle {
   release_name: string;
-  staged_path: string | null;
-  sent_at: number | null;
+  /** null : .torrent illisible (voir `error`). */
+  infohash: string | null;
+  error: string | null;
+  state: "to_seed" | "seeding";
+  /** null : pas encore verifie sur le tracker. */
+  on_c411: boolean | null;
+  /** Raison du dernier echec de mise en seed. */
+  reason: string | null;
+  staged_at: number;
+  seeded_at: number | null;
+  auto: boolean;
+  /** Tache "Mise en seed" en cours pour ce titre. */
+  job_id: string | null;
+}
+
+export interface StagedOverview {
+  items: StagedTitle[];
+  qbittorrent_error: string | null;
+  auto_seed: boolean;
 }
 
 /** GET /gapscan/seed-status : lecture seule de ce qui est actuellement

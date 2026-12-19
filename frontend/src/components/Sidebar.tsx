@@ -10,7 +10,7 @@ import { logout } from "../api/settings";
  * prefixe `md:` (768px et au-dessus, convention Tailwind) bascule vers le
  * rail lateral. */
 
-// `short` : libelle de la barre du bas (< 768px), ou "À mettre en seed"
+// `short` : libelle de la barre du bas (< 768px), un libellé long
 // passait sur deux lignes et decalait toute la rangee d'icones (audit
 // front 2026-10-14, lot 8). Le nom accessible reste toujours `label`.
 // Icone de "Générer" : FilePlus (creer un .nfo) plutot qu'une maison, qui
@@ -19,7 +19,7 @@ const LINKS = [
   { to: "/tableau-de-bord", label: "Tableau de bord", short: "Tableau", icon: LayoutDashboard, end: false },
   { to: "/", label: "Générer", short: "Générer", icon: FilePlus, end: true },
   { to: "/library", label: "Bibliothèque", short: "Biblio", icon: Library, end: false },
-  { to: "/seed-queue", label: "À mettre en seed", short: "Seed", icon: Send, end: false },
+  { to: "/seeds", label: "Mes seeds", short: "Seeds", icon: Send, end: false },
   // "/taches" et non "/tasks" : la route API GET /tasks masquerait le
   // repli SPA au rechargement (meme precedent que /profils vs /profiles).
   { to: "/taches", label: "Tâches", short: "Tâches", icon: ListChecks, end: false },
