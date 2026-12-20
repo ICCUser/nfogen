@@ -9,6 +9,12 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Corrigé
+
+- « Mes seeds » retrouve aussi par son nom (titre et année, ou titre et
+  saison) un titre mis en scène sans historique, pour signaler s'il est
+  envoyable. Une seule correspondance exacte, sinon rien n'est affiché.
+
 ## [3.4.0] - 2026-12-20
 
 ### Ajouté

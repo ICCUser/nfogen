@@ -400,3 +400,41 @@ def test_replace_cleanup_never_removes_when_c411_torrent_is_ours(monkeypatch):
 
     captured["on_done"](SameTorrent())
     assert removed == []
+
+
+def _named_result(media_type, title, year=None, season=None):
+    from nfogen.gapscan import GapResult, GapStatus
+    from nfogen.quality import parse_release_name
+
+    return GapResult(
+        media_type=media_type, title=title, year=year, season_number=season, imdb_id=None, tmdb_id=None,
+        tvdb_id=None, status=GapStatus.COVERED, local_quality=parse_release_name("X.1080p-T"),
+        c411_matches=[], local_paths=[f"/m/{title}.mkv"], path_resolved=True,
+    )
+
+
+def test_result_found_by_name_for_series_without_history():
+    results = [
+        _named_result("series", "The Last Man on Earth", 2015, 1),
+        _named_result("series", "The Last Man on Earth", 2015, 2),
+    ]
+    found = staged_seed_service._result_for_title(
+        "The.Last.Man.On.Earth.S02.VFF.1080p.HDTV.AC3.2.0.x265-SN2P", results,
+    )
+    assert found is results[1]
+
+
+def test_result_found_by_name_for_movie_with_accents_and_punctuation():
+    results = [_named_result("movie", "FBI : Duo très spécial", 2020), _named_result("movie", "Avatar", 2009)]
+    assert staged_seed_service._result_for_title(
+        "Avatar.2009.MULTI.VFF.1080p.BluRay.DTS.5.1.x264-LOST", results,
+    ) is results[1]
+    series = [_named_result("series", "FBI : Duo très spécial", 2019, 1)]
+    assert staged_seed_service._result_for_title(
+        "FBI.Duo.Tres.Special.S01.MULTI.VFF.1080p.WEB.AC3.5.1.H264-CiELOS", series,
+    ) is series[0]
+
+
+def test_result_by_name_ambiguous_is_none():
+    results = [_named_result("movie", "Avatar", 2009), _named_result("movie", "Avatar", 2009)]
+    assert staged_seed_service._result_for_title("Avatar.2009.1080p.BluRay-T", results) is None

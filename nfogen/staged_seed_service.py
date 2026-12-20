@@ -15,6 +15,7 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 
@@ -131,6 +132,54 @@ def _result_for_history(release_name: str, results: list[Any]) -> Optional[Any]:
     return None
 
 
+_YEAR = re.compile(r"^(19|20)\d{2}$")
+_SEASON = re.compile(r"^S(\d{2})$", re.IGNORECASE)
+
+
+def _norm(text: str) -> str:
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]", "", plain.lower())
+
+
+def _result_by_name(release_name: str, results: list[Any]) -> Optional[Any]:
+    """Titre retrouve par son nom de release (titre + annee pour un film,
+    titre + saison pour une serie), quand l'historique ne le connait pas.
+    Une seule correspondance exacte, sinon None (jamais un choix devine)."""
+    tokens = release_name.split(".")
+    title: list[str] = []
+    year: Optional[int] = None
+    season: Optional[int] = None
+    for token in tokens:
+        if _SEASON.match(token):
+            season = int(token[1:])
+            break
+        if _YEAR.match(token) and title:
+            year = int(token)
+            continue
+        if year is not None:
+            break
+        title.append(token)
+    wanted = _norm(" ".join(title))
+    if not wanted:
+        return None
+    if season is not None:
+        found = [
+            r for r in results
+            if r.media_type == "series" and r.season_number == season and _norm(r.title) == wanted
+        ]
+    elif year is not None:
+        found = [
+            r for r in results if r.media_type == "movie" and r.year == year and _norm(r.title) == wanted
+        ]
+    else:
+        return None
+    return found[0] if len(found) == 1 else None
+
+
+def _result_for_title(release_name: str, results: list[Any]) -> Optional[Any]:
+    return _result_for_history(release_name, results) or _result_by_name(release_name, results)
+
+
 def title_block(
     title: StagedTitle, results: Optional[list[Any]] = None, store: Optional[dict[str, Any]] = None,
 ) -> Optional[staging_rules.StagingBlock]:
@@ -160,7 +209,7 @@ def title_block(
                         ),
                         c411_guid=match.guid, c411_name=match.title, result_key=result_key(result),
                     )
-    result = _result_for_history(title.release_name, results)
+    result = _result_for_title(title.release_name, results)
     if result is None:
         return None
     facts = next((f for f in mediainfo_cache.facts_for_paths(result.local_paths).values() if f), None)
