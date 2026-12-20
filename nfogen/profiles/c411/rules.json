@@ -48,7 +48,8 @@
         "S26": 146, "S27": 147, "S28": 148, "S29": 149, "S30": 150
       },
       "episode_option_id": 6,
-      "full_season_episode_value": 96
+      "full_season_episode_value": 96,
+      "draft_description_max_chars": 10000
     }
   },
   "video": {

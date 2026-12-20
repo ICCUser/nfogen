@@ -166,7 +166,12 @@
           "additionalProperties": { "type": "integer" }
         },
         "episode_option_id": { "type": "integer" },
-        "full_season_episode_value": { "type": "integer" }
+        "full_season_episode_value": { "type": "integer" },
+        "draft_description_max_chars": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Longueur maximale de la description d'un brouillon : au-dela, le tracker la tronque sans prevenir. Un envoi en brouillon plus long est refuse avant l'appel. Absent : aucune limite verifiee."
+        }
       },
       "additionalProperties": false
     },

@@ -252,3 +252,18 @@ def test_effective_min_request_interval_env_override(monkeypatch):
     assert tracker_profile.effective_min_request_interval("autre") == 2.5
     monkeypatch.delenv("NFOGEN_C411_MIN_INTERVAL_SECONDS")
     assert tracker_profile.effective_min_request_interval("c411") == 2.5
+
+
+def test_draft_description_max_chars_from_c411_profile():
+    from nfogen import tracker_profile
+
+    assert tracker_profile.draft_description_max_chars("c411") == 10000
+
+
+def test_draft_description_max_chars_absent_or_invalid_is_none(monkeypatch):
+    from nfogen import tracker_profile
+
+    monkeypatch.setattr(tracker_profile, "upload_config", lambda profile: {})
+    assert tracker_profile.draft_description_max_chars("x") is None
+    monkeypatch.setattr(tracker_profile, "upload_config", lambda profile: {"draft_description_max_chars": 0})
+    assert tracker_profile.draft_description_max_chars("x") is None

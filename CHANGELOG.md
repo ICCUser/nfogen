@@ -9,6 +9,34 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Ajouté
+
+- Case « Exclusif » à côté de « Uploader directement » : le torrent est
+  marqué exclusif à C411. Ne concerne que l'upload direct ; pour un
+  brouillon, l'exclusivité se coche sur le site au moment de le finaliser.
+- L'aperçu d'upload signale tout de suite ce qui empêchera l'envoi au
+  tracker (clé API absente, catégorie non configurée pour ce type de
+  média), avant de lancer la mise en scène et le hachage du `.torrent`.
+
+### Modifié
+
+- Un brouillon dont la description dépasse 10 000 caractères est refusé
+  avant l'envoi : C411 la tronque sans prévenir au-delà. Limite réglable
+  par profil (`tracker.upload.draft_description_max_chars`).
+- La vérification approfondie du fichier compte les images décodées et les
+  compare à celles annoncées par le conteneur : un fichier coupé est
+  détecté même quand il ne manque que quelques secondes.
+- La vérification approfondie rapporte tous les problèmes du fichier, plus
+  seulement le premier. Les défauts d'horodatage (multiplexage) deviennent
+  des avertissements et ne bloquent plus l'upload direct ; les messages
+  répétés sont regroupés.
+
+### Corrigé
+
+- Un fichier tronqué pouvait passer la vérification approfondie : ffmpeg
+  signale « File ended prematurely » mais se termine sans code d'erreur,
+  et ce message était ignoré.
+
 ## [3.4.1] - 2026-12-20
 
 ### Corrigé

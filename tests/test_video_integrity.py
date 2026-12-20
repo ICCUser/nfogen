@@ -212,6 +212,123 @@ def test_verify_video_file_cancellation_terminates_process(monkeypatch):
     assert fake_proc.terminated is True
 
 
+class _ProgressPopen(_FakePopen):
+    """Comme _FakePopen, avec des lignes `frame=` (compteur d'images)."""
+
+    def __init__(self, lines, returncode=0, stderr=""):
+        super().__init__([], returncode=returncode, stderr=stderr)
+        self.stdout = iter(f"{line}\n" for line in lines)
+
+
+def _probe_with_frames(duration="10.000000", rate="24/1", nb_frames=None, tags=None):
+    video = {"codec_type": "video", "start_time": "0.000000", "duration": duration,
+             "avg_frame_rate": rate}
+    if nb_frames is not None:
+        video["nb_frames"] = nb_frames
+    if tags is not None:
+        video["tags"] = tags
+    return {"streams": [video, {"codec_type": "audio", "start_time": "0.000000"}],
+            "format": {"duration": duration}}
+
+
+def test_verify_video_file_fails_on_error_message_even_with_exit_code_zero(monkeypatch):
+    """ffmpeg finit avec le code 0 sur un fichier coupe, en ecrivant
+    seulement "File ended prematurely" : ce message suffit a echouer."""
+    monkeypatch.setattr("nfogen.video_integrity._probe_streams", lambda path: _probe_with_frames())
+    monkeypatch.setattr(
+        "subprocess.Popen",
+        lambda *a, **k: _ProgressPopen(
+            ["frame=240", "out_time_ms=10000000"], returncode=0,
+            stderr="[in#0/matroska,webm @ 0x1] File ended prematurely\n",
+        ),
+    )
+    report = video_integrity.verify_video_file("cut.mkv")
+    assert report.passed is False
+    assert any("File ended prematurely" in e for e in report.errors)
+
+
+def test_verify_video_file_timestamp_messages_are_warnings_only(monkeypatch):
+    monkeypatch.setattr("nfogen.video_integrity._probe_streams", lambda path: _probe_with_frames())
+    monkeypatch.setattr(
+        "subprocess.Popen",
+        lambda *a, **k: _ProgressPopen(
+            ["frame=240", "out_time_ms=10000000"], returncode=0,
+            stderr="[null @ 0x1] Application provided invalid, non monotonically increasing dts\n",
+        ),
+    )
+    report = video_integrity.verify_video_file("remux.mkv")
+    assert report.passed is True
+    assert report.errors == []
+    assert len(report.warnings) == 1
+    assert report.warnings[0].startswith("Horodatage : ")
+
+
+def test_verify_video_file_truncation_measured_in_frames(monkeypatch):
+    """240 images annoncees (10 s a 24 i/s), 120 decodees : tronque, meme
+    si le temps de sortie n'a rien de suspect."""
+    monkeypatch.setattr("nfogen.video_integrity._probe_streams", lambda path: _probe_with_frames())
+    monkeypatch.setattr(
+        "subprocess.Popen",
+        lambda *a, **k: _ProgressPopen(["frame=120", "out_time_ms=10000000"]),
+    )
+    report = video_integrity.verify_video_file("half.mkv")
+    assert report.passed is False
+    assert any("120 images décodées sur 240" in e for e in report.errors)
+
+
+def test_verify_video_file_frame_tolerance_absorbs_rounding(monkeypatch):
+    # 10 images manquantes sur 240 : moins d'une seconde a 24 i/s.
+    monkeypatch.setattr("nfogen.video_integrity._probe_streams", lambda path: _probe_with_frames())
+    monkeypatch.setattr(
+        "subprocess.Popen",
+        lambda *a, **k: _ProgressPopen(["frame=230", "out_time_ms=10000000"]),
+    )
+    assert video_integrity.verify_video_file("ok.mkv").passed is True
+
+
+def test_verify_video_file_prefers_exact_frame_count_tag(monkeypatch):
+    """Le tag NUMBER_OF_FRAMES (mkvmerge) prime sur duree x cadence."""
+    monkeypatch.setattr(
+        "nfogen.video_integrity._probe_streams",
+        lambda path: _probe_with_frames(tags={"NUMBER_OF_FRAMES-eng": "1000"}),
+    )
+    monkeypatch.setattr(
+        "subprocess.Popen",
+        lambda *a, **k: _ProgressPopen(["frame=240", "out_time_ms=10000000"]),
+    )
+    report = video_integrity.verify_video_file("tagged.mkv")
+    assert report.passed is False
+    assert any("sur 1000" in e for e in report.errors)
+
+
+def test_expected_video_frames_from_matroska_duration_tag():
+    stream = {"codec_type": "video", "avg_frame_rate": "24000/1001",
+              "tags": {"DURATION": "00:01:00.000000000"}}
+    count, rate = video_integrity._expected_video_frames(stream, 0.0)
+    assert count == 1439
+    assert round(rate, 3) == 23.976
+
+
+def test_expected_video_frames_unknown_rate_gives_zero():
+    assert video_integrity._expected_video_frames({"avg_frame_rate": "0/0"}, 10.0)[0] == 0
+    assert video_integrity._expected_video_frames(None, 10.0)[0] == 0
+
+
+def test_repeated_error_lines_are_summarized(monkeypatch):
+    stderr = "".join(f"[hevc @ 0x1] error {i % 3}\n" for i in range(30))
+    stderr += "".join(f"[hevc @ 0x1] distinct {i}\n" for i in range(20))
+    monkeypatch.setattr("nfogen.video_integrity._probe_streams", lambda path: _probe_with_frames())
+    monkeypatch.setattr(
+        "subprocess.Popen",
+        lambda *a, **k: _ProgressPopen(["frame=240", "out_time_ms=10000000"], stderr=stderr),
+    )
+    report = video_integrity.verify_video_file("noisy.mkv")
+    assert report.passed is False
+    assert len(report.errors) == 11  # 10 messages + la ligne de resume
+    assert report.errors[0].endswith("(x10)")
+    assert "autre(s) message(s)" in report.errors[-1]
+
+
 # --------------------------------------------------------------------------- #
 # verify_video_file() -- integration reelle (clip synthetique ffmpeg)
 # --------------------------------------------------------------------------- #

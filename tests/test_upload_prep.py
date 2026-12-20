@@ -2689,3 +2689,123 @@ def test_season_pack_episode_original_names(monkeypatch):
     assert group.files[0].staged_name == "S05/Lucifer.S05E01.MULTI.1080p.WEB.x265-Frosties.mkv"
     assert group.files[1].staged_name == "S05/ep2.mkv"
     assert group.warnings.count(_UNKNOWN_ORIGINAL) == 1
+
+
+def _send_fixture(tmp_path, monkeypatch):
+    """Fichiers mis en scene + faux client d'upload qui note chaque appel."""
+    staged = tmp_path / "Movie.2020.BluRay-TEAM.mkv"
+    staged.write_bytes(b"video")
+    torrent = tmp_path / "Movie.2020.BluRay-TEAM.torrent"
+    torrent.write_bytes(b"torrent")
+    nfo = tmp_path / "Movie.2020.BluRay-TEAM.nfo"
+    nfo.write_text("General\nFormat : Matroska", encoding="utf-8")
+    monkeypatch.setattr(
+        "nfogen.upload_prep.gapscan_config_store.effective_tracker",
+        lambda profile: ("api-key", "https://c411.org"),
+    )
+    calls: list = []
+
+    class FakeUploadClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def check_duplicates(self, tmdb_id, tmdb_type):
+            return []
+
+        def upload_torrent(self, **kwargs):
+            calls.append(("upload_torrent", kwargs))
+            return {"id": 777, "url": "/torrents/abc123"}
+
+        def create_draft(self, **kwargs):
+            calls.append(("create_draft", kwargs))
+            return {"id": 555, "url": "https://c411.org/user/drafts/555"}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("nfogen.upload_prep.C411UploadClient", FakeUploadClient)
+    paths = dict(staged_path=str(staged), torrent_path=str(torrent), nfo_path=str(nfo))
+    return paths, calls
+
+
+def test_send_to_tracker_refuses_draft_longer_than_profile_limit(tmp_path, monkeypatch):
+    paths, calls = _send_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr("nfogen.upload_prep.render_upload_description", lambda profile, ctx: "x" * 10_001)
+
+    with pytest.raises(ValueError, match="10001 caractères"):
+        send_to_tracker(release_name="Movie.2020.BluRay-TEAM", profile="c411", media_type="movie",
+                        tmdb_id=603, **paths)
+    assert calls == []  # rien n'est parti vers le tracker
+
+
+def test_send_to_tracker_draft_at_limit_is_sent(tmp_path, monkeypatch):
+    paths, calls = _send_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr("nfogen.upload_prep.render_upload_description", lambda profile, ctx: "x" * 10_000)
+
+    send_to_tracker(release_name="Movie.2020.BluRay-TEAM", profile="c411", media_type="movie",
+                    tmdb_id=603, **paths)
+    assert [name for name, _ in calls] == ["create_draft"]
+
+
+def test_send_to_tracker_direct_upload_ignores_draft_limit(tmp_path, monkeypatch):
+    paths, calls = _send_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr("nfogen.upload_prep.gapscan_config_store.effective_qbittorrent", lambda: None)
+    monkeypatch.setattr("nfogen.upload_prep.render_upload_description", lambda profile, ctx: "x" * 20_000)
+
+    send_to_tracker(release_name="Movie.2020.BluRay-TEAM", profile="c411", media_type="movie",
+                    tmdb_id=603, direct=True, **paths)
+    assert [name for name, _ in calls] == ["upload_torrent"]
+
+
+def test_send_to_tracker_passes_exclusive_to_direct_upload(tmp_path, monkeypatch):
+    paths, calls = _send_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr("nfogen.upload_prep.gapscan_config_store.effective_qbittorrent", lambda: None)
+
+    send_to_tracker(release_name="Movie.2020.BluRay-TEAM", profile="c411", media_type="movie",
+                    tmdb_id=603, direct=True, exclusive=True, **paths)
+    assert calls[0][1]["exclusive"] is True
+
+
+def test_send_to_tracker_refuses_exclusive_draft(tmp_path, monkeypatch):
+    paths, calls = _send_fixture(tmp_path, monkeypatch)
+
+    with pytest.raises(ValueError, match="upload direct"):
+        send_to_tracker(release_name="Movie.2020.BluRay-TEAM", profile="c411", media_type="movie",
+                        tmdb_id=603, exclusive=True, **paths)
+    assert calls == []
+
+
+def test_tracker_send_warnings_empty_when_send_is_possible(monkeypatch):
+    from nfogen.upload_prep import tracker_send_warnings
+
+    monkeypatch.setattr(
+        "nfogen.upload_prep.gapscan_config_store.effective_tracker",
+        lambda profile: ("api-key", "https://c411.org"),
+    )
+    assert tracker_send_warnings("c411", "movie") == []
+    assert tracker_send_warnings("c411", None) == []
+
+
+def test_tracker_send_warnings_flags_missing_api_key(monkeypatch):
+    from nfogen.upload_prep import tracker_send_warnings
+
+    monkeypatch.setattr("nfogen.upload_prep.gapscan_config_store.effective_tracker", lambda profile: None)
+    warnings = tracker_send_warnings("c411", "movie")
+    assert len(warnings) == 1
+    assert "clé API" in warnings[0]
+
+
+def test_tracker_send_warnings_flags_unmapped_media_type(monkeypatch):
+    from nfogen.upload_prep import tracker_send_warnings
+
+    monkeypatch.setattr(
+        "nfogen.upload_prep.gapscan_config_store.effective_tracker",
+        lambda profile: ("api-key", "https://c411.org"),
+    )
+    monkeypatch.setattr(
+        "nfogen.upload_prep.c411_upload_options.build_category_ids",
+        lambda profile, media_type, genre: (None, None),
+    )
+    warnings = tracker_send_warnings("c411", "movie")
+    assert len(warnings) == 1
+    assert "catégorie non configurée" in warnings[0]

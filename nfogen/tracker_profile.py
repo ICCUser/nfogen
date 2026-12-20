@@ -109,6 +109,15 @@ def upload_config(profile: str) -> dict[str, Any]:
     return _tracker_section(profile).get("upload", {})
 
 
+
+def draft_description_max_chars(profile: str) -> Optional[int]:
+    """Longueur maximale de la description d'un brouillon (rules.json ->
+    tracker.upload.draft_description_max_chars) : au-dela, le tracker la
+    tronque sans prevenir. `None` si non declaree : aucune limite n'est
+    alors verifiee, jamais devinee."""
+    value = upload_config(profile).get("draft_description_max_chars")
+    return value if isinstance(value, int) and value > 0 else None
+
 def vod_platform_names(profile: str) -> dict[str, str]:
     """Suffixe de source normalise (rules.json -> video -> name_proposal ->
     source_aliases, ex. "AMZN"/"NF"/"DSNP") -> nom de plateforme VOD
