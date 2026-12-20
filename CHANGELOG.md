@@ -9,6 +9,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+## [3.3.1] - 2026-12-20
+
 ### Corrigé
 
 - Mise en seed avec qBittorrent 5 : le torrent est bien ajouté à l'arrêt
