@@ -2471,7 +2471,14 @@ def test_seed_match_start_returns_job_id(reload_api, monkeypatch):
         mod.gapscan_config_store, "effective_qbittorrent",
         lambda: ("http://qb.local", "admin", "pw", True),
     )
-    monkeypatch.setattr(mod.seed_match_job_runner, "start", lambda *a, **k: "job-1")
+    monkeypatch.setattr(mod.gapscan_config_store, "effective_staging_dir", lambda: "/var/staging")
+    seen = {}
+
+    def fake_start(tracker, qb, guid, local_paths, staging_dir, release_name, **kwargs):
+        seen.update(local_paths=local_paths, staging_dir=staging_dir)
+        return "job-1"
+
+    monkeypatch.setattr(mod.seed_match_job_runner, "start", fake_start)
     client = TestClient(mod.app)
 
     resp = client.post(
@@ -2480,6 +2487,7 @@ def test_seed_match_start_returns_job_id(reload_api, monkeypatch):
     )
     assert resp.status_code == 200
     assert resp.json() == {"job_id": "job-1"}
+    assert seen == {"local_paths": ["/staging/Movie/Movie.2020-TEAM.mkv"], "staging_dir": "/var/staging"}
 
 
 def test_seed_match_start_400_when_key_not_found(reload_api, monkeypatch):

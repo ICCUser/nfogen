@@ -2019,8 +2019,12 @@ def gapscan_seed_match_start(req: SeedMatchStartRequest, profile: str = Query("c
     )
     qb_client = QBittorrentClient(*qbittorrent_config)
 
-    local_dir = str(Path(result.local_paths[0]).parent) if result.local_paths else ""
-    job_id = seed_match_job_runner.start(tracker_client, qb_client, req.guid, local_dir, req.release_name)
+    staging_dir = gapscan_config_store.effective_staging_dir()
+    if not staging_dir:
+        raise HTTPException(status_code=400, detail="Dossier de mise en scène non configuré (voir Réglages).")
+    job_id = seed_match_job_runner.start(
+        tracker_client, qb_client, req.guid, list(result.local_paths), staging_dir, req.release_name,
+    )
     return {"job_id": job_id}
 
 

@@ -12,6 +12,8 @@ interruptible une attente du regulateur du tracker (OperationCancelled).
 """
 from __future__ import annotations
 
+import logging
+import os
 import tempfile
 import threading
 import time
@@ -19,14 +21,16 @@ import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import torf
 
-from . import qbittorrent_check, task_manager
+from . import file_staging, qbittorrent_check, task_manager
 from .cancellation import OperationCancelled
 from .qbittorrent_client import QBittorrentClient, QBittorrentError
 from .torznab_client import TorznabClient, TorznabError
+
+logger = logging.getLogger("nfogen.seed_match_job_runner")
 
 _POLL_INTERVAL_SECONDS = 1.5
 _CHECK_TIMEOUT_SECONDS = 300.0
@@ -58,13 +62,41 @@ class SeedMatchJobProgress:
     result: Optional[dict[str, Any]] = None
 
 
+class SeedMatchError(Exception):
+    """Fichiers locaux impossibles a associer a ceux du torrent C411."""
+
+
+def link_torrent_files(
+    torrent: Any, local_paths: list[str], staging_dir: str,
+    size_of: Callable[[str], int] = os.path.getsize,
+) -> None:
+    """Rend les fichiers locaux visibles sous les noms exacts du torrent C411,
+    dans le dossier de mise en scene (lien physique, copie en dernier
+    recours) : qBittorrent les y verifie sans que la mediatheque soit
+    renommee. Association par taille exacte, un fichier local par fichier du
+    torrent ; un doute (aucun candidat, plusieurs, ou un fichier local
+    reclame deux fois) arrete tout avant la moindre ecriture."""
+    sizes = {path: size_of(path) for path in local_paths}
+    plan: list[tuple[str, str]] = []
+    used: set[str] = set()
+    for item in torrent.files:
+        candidates = [p for p, size in sizes.items() if size == item.size]
+        if len(candidates) != 1 or candidates[0] in used:
+            raise SeedMatchError("Impossible d'associer les fichiers du torrent C411 aux fichiers locaux.")
+        used.add(candidates[0])
+        plan.append((candidates[0], os.path.join(staging_dir, *item.parts)))
+    for source, target in plan:
+        file_staging.stage_file(source, target, manifest_dir=staging_dir)
+
+
 _lock = threading.Lock()
 _jobs: dict[str, SeedMatchJobProgress] = {}
 
 
 def start(
     tracker_client: TorznabClient, qbittorrent_client: QBittorrentClient,
-    guid: str, local_dir: str, release_name: str,
+    guid: str, local_paths: list[str], staging_dir: str, release_name: str,
+    on_done: Optional[Callable[[], None]] = None,
 ) -> str:
     job_id = uuid.uuid4().hex
     job = SeedMatchJobProgress(job_id=job_id, state=SeedMatchJobState.DOWNLOADING)
@@ -72,7 +104,10 @@ def start(
         _jobs[job_id] = job
 
     def target(handle: task_manager.TaskHandle) -> None:
-        _run(handle, tracker_client, qbittorrent_client, guid, local_dir, release_name)
+        _run(
+            handle, tracker_client, qbittorrent_client, guid, local_paths, staging_dir, release_name,
+            on_done,
+        )
 
     try:
         task_manager.submit("seed_match", release_name, target, task_id=job_id)
@@ -112,7 +147,8 @@ def _finish(
 
 def _run(
     handle: task_manager.TaskHandle, tracker_client: TorznabClient,
-    qbittorrent_client: QBittorrentClient, guid: str, local_dir: str, release_name: str,
+    qbittorrent_client: QBittorrentClient, guid: str, local_paths: list[str], staging_dir: str,
+    release_name: str, on_done: Optional[Callable[[], None]] = None,
 ) -> None:
     job_id = handle.id
     cancel_event = handle.cancel_event
@@ -127,12 +163,18 @@ def _run(
         with tempfile.NamedTemporaryFile(suffix=".torrent", delete=False) as tmp:
             tmp.write(torrent_bytes)
             tmp_path = tmp.name
-        infohash = torf.Torrent.read(tmp_path).infohash
-        Path(tmp_path).unlink(missing_ok=True)
+        try:
+            torrent = torf.Torrent.read(tmp_path)
+        finally:
+            Path(tmp_path).unlink(missing_ok=True)
+        infohash = torrent.infohash
 
-        qbittorrent_client.add_torrent(
-            torrent_bytes, local_dir, filename=f"{release_name}.torrent", paused=True, tags="NFOGEN",
-        )
+        present = {str(t.get("hash", "")).lower() for t in qbittorrent_client.list_torrents()}
+        if infohash.lower() not in present:
+            link_torrent_files(torrent, local_paths, staging_dir)
+            qbittorrent_client.add_torrent(
+                torrent_bytes, staging_dir, filename=f"{release_name}.torrent", paused=True, tags="NFOGEN",
+            )
         _set_state(job_id, SeedMatchJobState.CHECKING)
         handle.progress("checking", None)
 
@@ -145,6 +187,11 @@ def _run(
         elif outcome == "complete":
             qbittorrent_client.resume(infohash)
             _finish(handle, SeedMatchJobState.DONE, result={"warning": None})
+            if on_done is not None:
+                try:
+                    on_done()
+                except Exception:  # noqa: BLE001 -- le seed est fait, seul le nettoyage a echoue
+                    logger.exception("Nettoyage après cross-seed impossible")
         elif outcome == "mismatch":
             _finish(
                 handle, SeedMatchJobState.MISMATCH,
@@ -160,7 +207,7 @@ def _run(
             )
     except OperationCancelled:
         _finish(handle, SeedMatchJobState.CANCELLED)
-    except (TorznabError, QBittorrentError) as exc:
+    except (TorznabError, QBittorrentError, SeedMatchError) as exc:
         _finish(handle, SeedMatchJobState.ERROR, error=str(exc))
     except Exception as exc:  # noqa: BLE001 -- toute erreur -> etat "error", jamais un thread qui meurt en silence
         _finish(handle, SeedMatchJobState.ERROR, error=str(exc))
