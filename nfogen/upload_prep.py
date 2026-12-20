@@ -1077,6 +1077,9 @@ def send_to_tracker(
         },
     )
 
+    # Pas de categorie connue cote tracker (titre absent de C411) : les genres
+    # Radarr/Sonarr suffisent a reconnaitre un anime.
+    genre = genre or c411_upload_options.genre_from_arr_genres(genres)
     category_id, subcategory_id = c411_upload_options.build_category_ids(profile, media_type, genre)
     if category_id is None or subcategory_id is None:
         raise ValueError(

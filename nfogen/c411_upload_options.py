@@ -12,6 +12,15 @@ from typing import Any, Optional
 
 from . import tracker_profile
 
+_ANIME_GENRES = {"anime", "animation"}
+
+
+def genre_from_arr_genres(genres: list[str]) -> Optional[str]:
+    """"anime" si Radarr/Sonarr classe le titre en Anime/Animation (le
+    tracker range alors films et series en Animation / Animation Serie,
+    d'apres le type TMDB), sinon None."""
+    return "anime" if any(str(g).strip().lower() in _ANIME_GENRES for g in genres) else None
+
 
 def build_category_ids(
     profile: str, media_type: str, genre: Optional[str]

@@ -256,3 +256,19 @@ def test_build_options_plain_web_source_unaffected_by_uhd_stripping():
     result = options_engine.build_options("up", captures, release_name)
     assert result["2"] == 26
 
+
+
+@pytest.mark.parametrize(("genres", "expected"), [
+    (["Anime", "Comedy"], "anime"),
+    (["Animation", "Family"], "anime"),
+    (["Comedy", "Crime"], None),
+    ([], None),
+])
+def test_genre_from_arr_genres(genres, expected):
+    assert options_engine.genre_from_arr_genres(genres) == expected
+
+
+def test_anime_series_gets_animation_series_subcategory():
+    genre = options_engine.genre_from_arr_genres(["Anime", "Comedy"])
+    _, sub = options_engine.build_category_ids("c411", "series", genre)
+    assert sub == 2

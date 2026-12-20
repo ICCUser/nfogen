@@ -2697,3 +2697,49 @@ def test_language_hint_reads_vfi_and_vfq_from_french_track_title():
     assert _language_hint_from_audio_tracks(["fre"], codes, ["VFQ"]) == "FRQ"
     assert _language_hint_from_audio_tracks(["fre"], codes, ["Français VFF"]) == "FR"
     assert _language_hint_from_audio_tracks(["eng"], codes, ["VFi"]) == "EN"
+
+
+def test_send_to_tracker_animation_movie_goes_to_animation_subcategory(tmp_path, monkeypatch):
+    name = "Film.2020.MULTI.VFF.1080p.BluRay.AC3.x264-TEAM"
+    for ext, data in ((".mkv", b"video"), (".torrent", b"torrent"), (".nfo", b"General")):
+        (tmp_path / f"{name}{ext}").write_bytes(data)
+    monkeypatch.setattr(
+        "nfogen.upload_prep.gapscan_config_store.effective_tracker", lambda profile: ("k", "https://c411.org"),
+    )
+
+    class FakeRadarrClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get_movie_details(self, movie_id):
+            from nfogen.radarr_client import RadarrMovieDetails
+            return RadarrMovieDetails(overview="Synopsis.", genres=["Animation", "Family"])
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("nfogen.upload_prep.RadarrClient", FakeRadarrClient)
+    monkeypatch.setattr("nfogen.upload_prep.gapscan_config_store.effective_radarr", lambda: ("http://r", "k"))
+    captured: dict = {}
+
+    class FakeUploadClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def check_duplicates(self, tmdb_id, tmdb_type):
+            return []
+
+        def create_draft(self, **kwargs):
+            captured.update(kwargs)
+            return {"id": 1, "url": "u"}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("nfogen.upload_prep.C411UploadClient", FakeUploadClient)
+    send_to_tracker(
+        release_name=name, staged_path=str(tmp_path / f"{name}.mkv"),
+        torrent_path=str(tmp_path / f"{name}.torrent"), nfo_path=str(tmp_path / f"{name}.nfo"),
+        profile="c411", media_type="movie", radarr_movie_id=42, tmdb_id=603,
+    )
+    assert captured["subcategory_id"] == 1
