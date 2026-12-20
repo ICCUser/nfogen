@@ -9,6 +9,21 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Corrigé
+
+- HDLight/4KLight n'est plus exigé ni retiré hors des encodes Blu-ray : un
+  WEBRip léger garde son nom (le tracker l'accepte avec un badge « Bitrate
+  faible »). Avant, « Mes seeds » proposait à tort « Retirer » sur ces titres.
+- La langue du titre suit la piste audio française : une piste nommée
+  « VFi » ou « VFQ » donne VFI ou VFQ au lieu de VFF.
+- Un animé (genres Anime ou Animation dans Radarr/Sonarr) part en catégorie
+  Animation / Animation Série même s'il n'existe pas encore sur le tracker.
+- La description d'un WEBRip indique sa release source (nom d'origine
+  Radarr/Sonarr) ; un avertissement s'affiche si elle est inconnue.
+- Un torrent ajouté à l'arrêt dans qBittorrent est revérifié avant de
+  conclure que les fichiers ne correspondent pas (qBittorrent 5 ne le
+  vérifie pas toujours de lui-même).
+
 ## [3.4.1] - 2026-12-20
 
 ### Corrigé
