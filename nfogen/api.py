@@ -2094,6 +2094,7 @@ class PrepareUploadSendRequest(BaseModel):
     season_number: Optional[int] = None
     draft_id: Optional[Any] = None
     direct: bool = False
+    exclusive: bool = False
 
 
 @app.post("/gapscan/prepare-upload/send", dependencies=[Depends(require_token)])
@@ -2110,7 +2111,7 @@ def gapscan_prepare_upload_send(req: PrepareUploadSendRequest) -> dict[str, Any]
         nfo_path=req.nfo_path, profile=req.profile, media_type=req.media_type,
         radarr_movie_id=req.radarr_movie_id, sonarr_series_id=req.sonarr_series_id,
         tmdb_id=req.tmdb_id, tvdb_id=req.tvdb_id, genre=req.genre, season_number=req.season_number,
-        draft_id=req.draft_id, direct=req.direct,
+        draft_id=req.draft_id, direct=req.direct, exclusive=req.exclusive,
     )
     return asdict(result)
 

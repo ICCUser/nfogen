@@ -752,6 +752,8 @@ export function sendToTracker(params: {
   seasonNumber?: number;
   draftId?: number | string;
   direct?: boolean;
+  /** Upload direct seulement : torrent marque exclusif au tracker. */
+  exclusive?: boolean;
 }): Promise<SendToTrackerResult> {
   return request<SendToTrackerResult>("/gapscan/prepare-upload/send", {
     method: "POST",
@@ -770,6 +772,7 @@ export function sendToTracker(params: {
       season_number: params.seasonNumber,
       draft_id: params.draftId,
       direct: params.direct ?? false,
+      exclusive: params.exclusive ?? false,
     }),
   });
 }

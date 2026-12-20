@@ -317,6 +317,63 @@ it("Uploader directement demande une confirmation sur place, puis appelle sendTo
   expect(await screen.findByText(/^Uploadé directement/)).toBeInTheDocument();
 });
 
+it("la case Exclusif est transmise a l'upload direct", async () => {
+  const user = userEvent.setup();
+  mockPreview(ONE_GROUP);
+  vi.mocked(prepareUploadCommit).mockResolvedValue({ job_id: "job-1" });
+  vi.mocked(commitJobStatus).mockResolvedValue(DONE_JOB);
+  vi.mocked(verifyIntegrity).mockResolvedValue({ job_id: "integrity-1" });
+  vi.mocked(integrityJobStatus).mockResolvedValue({
+    job_id: "integrity-1", state: "done", percent: 100,
+    started_at: 1, finished_at: 2, error: null,
+    result: { passed: true, errors: [], warnings: [] },
+  });
+  vi.mocked(sendToTracker).mockResolvedValue({
+    draft_id: 777, draft_url: "https://c411.org/torrents/abc123",
+    duplicate_warning: null, presentation_warning: null, seed_warning: null,
+  });
+  renderPanel({
+    localPaths: ["/media/movie.mkv"], title: "Movie", onClose: vi.fn(),
+    mediaType: "movie", radarrMovieId: 42, sonarrSeriesId: null, tmdbId: 603, tvdbId: null,
+    genre: null, seasonNumber: null,
+  });
+
+  await waitFor(() => screen.getByRole("button", { name: /Confirmer/i }));
+  await user.click(screen.getByRole("button", { name: /Confirmer/i }));
+  await user.click(await screen.findByRole("checkbox", { name: "Exclusif" }));
+  await user.click(screen.getByRole("button", { name: /Uploader directement/i }));
+  await user.click(await screen.findByRole("button", { name: "Oui, envoyer en modération" }));
+
+  await waitFor(() =>
+    expect(sendToTracker).toHaveBeenCalledWith(expect.objectContaining({ direct: true, exclusive: true })),
+  );
+});
+
+it("un brouillon n'est jamais envoye comme exclusif, meme case cochee", async () => {
+  const user = userEvent.setup();
+  mockPreview(ONE_GROUP);
+  vi.mocked(prepareUploadCommit).mockResolvedValue({ job_id: "job-1" });
+  vi.mocked(commitJobStatus).mockResolvedValue(DONE_JOB);
+  vi.mocked(sendToTracker).mockResolvedValue({
+    draft_id: 555, draft_url: "https://c411.org/user/drafts/555",
+    duplicate_warning: null, presentation_warning: null, seed_warning: null,
+  });
+  renderPanel({
+    localPaths: ["/media/movie.mkv"], title: "Movie", onClose: vi.fn(),
+    mediaType: "movie", radarrMovieId: 42, sonarrSeriesId: null, tmdbId: 603, tvdbId: null,
+    genre: null, seasonNumber: null,
+  });
+
+  await waitFor(() => screen.getByRole("button", { name: /Confirmer/i }));
+  await user.click(screen.getByRole("button", { name: /Confirmer/i }));
+  await user.click(await screen.findByRole("checkbox", { name: "Exclusif" }));
+  await user.click(screen.getByRole("button", { name: "Créer un brouillon" }));
+
+  await waitFor(() =>
+    expect(sendToTracker).toHaveBeenCalledWith(expect.objectContaining({ direct: false, exclusive: false })),
+  );
+});
+
 it("Uploader directement n'appelle rien si l'utilisateur annule la confirmation", async () => {
   const user = userEvent.setup();
   mockPreview(ONE_GROUP);

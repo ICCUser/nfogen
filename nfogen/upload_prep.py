@@ -416,6 +416,27 @@ def _tmdb_localized_title(tmdb_id: int, media_type: str, profile: str) -> Option
         return None
 
 
+def tracker_send_warnings(profile: str, media_type: Optional[str]) -> list[str]:
+    """Ce qui fera refuser l'ENVOI au tracker (`send_to_tracker`), dit des
+    l'apercu : la mise en scene et surtout le hachage du .torrent (long
+    sur un gros pack) viennent avant l'envoi, autant ne pas les lancer
+    pour decouvrir ensuite qu'il ne pourra pas partir. Avertissements,
+    jamais un blocage : mise en scene et .torrent restent utiles a un
+    envoi fait a la main sur le site."""
+    warnings: list[str] = []
+    if gapscan_config_store.effective_tracker(profile) is None:
+        warnings.append(
+            f"Envoi au tracker impossible : clé API du profil '{profile}' non configurée "
+            "(Réglages). Mise en scène et .torrent restent possibles."
+        )
+    if media_type and c411_upload_options.build_category_ids(profile, media_type, None) == (None, None):
+        warnings.append(
+            f"Envoi au tracker impossible : catégorie non configurée pour '{media_type}' "
+            "(rules.json -> tracker.upload.subcategory_id)."
+        )
+    return warnings
+
+
 def preview_upload(
     local_paths: list[str], profile: str = "c411", title_override: Optional[str] = None,
     season_pack: Optional[SeasonPackRequest] = None,
@@ -457,6 +478,8 @@ def preview_upload(
             season_pack, profile, on_progress=on_progress, cancel_event=cancel_event,
             originals=_original_names(radarr_movie_id, sonarr_series_id),
         )
+        if group.release_name is not None:
+            group.warnings = group.warnings + tracker_send_warnings(profile, media_type or "series")
         return [group]
 
     if not local_paths:
@@ -503,6 +526,7 @@ def preview_upload(
     reencoded_flags: list[bool] = [bool(m.get("video_reencoded")) for m in metas]
     validator = get_validator(profile, "video")
     originals = _original_names(radarr_movie_id, sonarr_series_id)
+    send_warnings = tracker_send_warnings(profile, media_type)
 
     proposals: list[GroupProposal] = []
     for index_group in group_by_team(filenames, hints):
@@ -568,6 +592,7 @@ def preview_upload(
         if block is not None:
             warnings.append(block.message)
         blocked = blocked or bool(refusals) or block is not None
+        warnings = warnings + send_warnings
 
         proposals.append(
             GroupProposal(release_name=release_name, files=files, warnings=warnings, blocked=blocked)
@@ -839,6 +864,7 @@ def send_to_tracker(
     season_number: Optional[int] = None,
     draft_id: Optional[Any] = None,
     direct: bool = False,
+    exclusive: bool = False,
 ) -> SendResult:
     """Cree (ou met a jour si `draft_id` deja connu) un BROUILLON C411 par
     defaut -- jamais une soumission reelle (voir AUTOMATION.md, sous-projet
@@ -851,7 +877,20 @@ def send_to_tracker(
     LA DEMANDE aupres de Radarr/Sonarr (jamais pendant le scan GapScan),
     rend la description BBCode, calcule categorie/sous-categorie/options
     depuis le release_name deja confirme, verifie les doublons (best
-    effort, jamais bloquant), puis appelle l'API."""
+    effort, jamais bloquant), puis appelle l'API.
+
+    `exclusive=True` : marque l'upload direct comme exclusif au tracker.
+    Sans effet sur un brouillon (l'exclusivite se coche alors sur le site,
+    au moment de le finaliser) -- refuse plutot qu'ignore en silence.
+
+    Brouillon dont la description depasse
+    `tracker_profile.draft_description_max_chars` : refuse AVANT l'appel,
+    le tracker la tronquerait sans prevenir."""
+    if exclusive and not direct:
+        raise ValueError(
+            "L'exclusivité ne s'applique qu'à un upload direct : pour un brouillon, "
+            "coche-la sur le site au moment de le finaliser."
+        )
     # Chemins VERIFIES, seuls utilises pour lire le disque ci-dessous ;
     # `staged_path` brut reste celui transmis a qBittorrent (meme chaine
     # que celle produite par commit_upload, voir plus bas).
@@ -1069,6 +1108,14 @@ def send_to_tracker(
         )
     options = c411_upload_options.build_options(profile, capture_values, release_name, season_number)
 
+    max_chars = tracker_profile.draft_description_max_chars(profile)
+    if not direct and max_chars is not None and len(description) > max_chars:
+        raise ValueError(
+            f"Description trop longue pour un brouillon : {len(description)} caractères, "
+            f"le tracker la tronque sans prévenir au-delà de {max_chars}. Raccourcis le gabarit "
+            "upload_description.j2 du profil, ou utilise l'upload direct."
+        )
+
     torrent_bytes = Path(checked_torrent).read_bytes()
     nfo_bytes = Path(checked_nfo).read_bytes()
 
@@ -1109,6 +1156,7 @@ def send_to_tracker(
                 torrent_filename=f"{release_name}.torrent", nfo_filename=f"{release_name}.nfo",
                 title=release_name, description=description, category_id=category_id,
                 subcategory_id=subcategory_id, options=options, tmdb_data=tmdb_data,
+                exclusive=exclusive,
             )
         elif draft_id is not None:
             response = upload_client.update_draft(

@@ -12,6 +12,7 @@ ici en dependance d'execution reelle (voir Dockerfile/README).
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -25,6 +26,20 @@ from .extract import VIDEO_EXTS
 
 DURATION_TOLERANCE_SECONDS = 5.0
 AV_SYNC_TOLERANCE_SECONDS = 0.5
+# Troncature mesuree en IMAGES (voir _expected_video_frames) : tolerance
+# d'une seconde d'images, ou 0,2 % du total si c'est plus (arrondis de
+# duree du conteneur, derniere GOP incomplete).
+FRAME_TOLERANCE_SECONDS = 1.0
+FRAME_TOLERANCE_RATIO = 0.002
+# Messages ffmpeg lies aux horodatages (defauts de multiplexage) : le
+# fichier se lit, ils deviennent des avertissements, jamais un refus.
+# Tout autre message de niveau "error" reste une erreur.
+_TIMESTAMP_NOISE = re.compile(
+    r"monoton|timestamp|\bdts\b|\bpts\b|backward in time|invalid duration",
+    re.IGNORECASE,
+)
+# Au-dela, les lignes identiques ou trop nombreuses sont resumees.
+_MAX_REPORTED_LINES = 10
 # Nombre de fichiers decodes en parallele pour un pack multi-fichiers
 # (audit performance, 2026-09-09) -- ffmpeg est CPU-bound, un decodage par
 # thread Python tourne dans un vrai sous-processus (le GIL n'est jamais un
@@ -51,7 +66,9 @@ def _probe_streams(path: str) -> dict:
     has_ffmpeg() par integrity_job_runner.py."""
     proc = subprocess.run(
         ["ffprobe", "-v", "error",
-         "-show_entries", "format=duration:stream=codec_type,start_time,duration",
+         "-show_entries",
+         "format=duration:stream=codec_type,start_time,duration,nb_frames,avg_frame_rate"
+         ":stream_tags=DURATION,NUMBER_OF_FRAMES",
          "-of", "json", path],
         capture_output=True, text=True,
     )
@@ -63,14 +80,91 @@ def _probe_streams(path: str) -> dict:
         raise RuntimeError(f"sortie ffprobe illisible : {exc}") from exc
 
 
+def _parse_rate(value: object) -> float:
+    """"24000/1001" -> 23.976 ; 0.0 si absent ou illisible ("0/0")."""
+    try:
+        num, _, den = str(value or "").partition("/")
+        rate = float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+    return rate if rate > 0 else 0.0
+
+
+def _parse_clock(value: object) -> float:
+    """"01:52:03.041000000" (tag DURATION de Matroska) -> secondes ; 0.0
+    si absent ou illisible."""
+    try:
+        hours, minutes, seconds = str(value or "").split(":")
+        return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    except ValueError:
+        return 0.0
+
+
+def _tag(stream: dict, name: str) -> object:
+    """Tag de piste, quelle que soit sa variante de langue
+    ("NUMBER_OF_FRAMES" ou "NUMBER_OF_FRAMES-eng")."""
+    for key, value in (stream.get("tags") or {}).items():
+        if key.upper().split("-")[0] == name:
+            return value
+    return None
+
+
+def _expected_video_frames(video_stream: Optional[dict], total_duration: float) -> tuple[int, float]:
+    """`(images attendues, cadence)` d'apres ce que le conteneur annonce, ou
+    `(0, cadence)` s'il ne permet pas de le dire. Compte exact quand il est
+    ecrit (`nb_frames`, tag NUMBER_OF_FRAMES de mkvmerge), sinon duree de la
+    piste video x cadence moyenne. Mesurer en images plutot qu'en temps de
+    sortie evite qu'une piste audio un peu plus courte que la video fasse
+    croire a une troncature."""
+    if video_stream is None:
+        return 0, 0.0
+    rate = _parse_rate(video_stream.get("avg_frame_rate"))
+    for raw in (video_stream.get("nb_frames"), _tag(video_stream, "NUMBER_OF_FRAMES")):
+        try:
+            count = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if count > 0:
+            return count, rate
+    if rate <= 0:
+        return 0, rate
+    duration = 0.0
+    try:
+        duration = float(video_stream.get("duration") or 0.0)
+    except (TypeError, ValueError):
+        pass
+    duration = duration or _parse_clock(_tag(video_stream, "DURATION")) or total_duration
+    return (round(duration * rate), rate) if duration > 0 else (0, rate)
+
+
+def _summarize(lines: list[str], prefix: str) -> list[str]:
+    """Lignes dedoublonnees (ordre conserve, nombre d'occurrences en
+    suffixe), plafonnees a `_MAX_REPORTED_LINES` -- un fichier abime peut
+    faire ecrire des milliers de fois le meme message a ffmpeg."""
+    counts: dict[str, int] = {}
+    for line in lines:
+        counts[line] = counts.get(line, 0) + 1
+    out = [
+        f"{prefix}{line}" + (f" (x{n})" if n > 1 else "")
+        for line, n in list(counts.items())[:_MAX_REPORTED_LINES]
+    ]
+    hidden = len(counts) - _MAX_REPORTED_LINES
+    if hidden > 0:
+        out.append(f"{prefix}… et {hidden} autre(s) message(s) différent(s).")
+    return out
+
+
 def verify_video_file(
     path: str,
     *,
     on_progress: Optional[Callable[[float], None]] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> VideoIntegrityReport:
-    """Verifie UN fichier video : decode complet (corruption), duree
-    reelle vs annoncee (troncature), desync audio/video au demarrage.
+    """Verifie UN fichier video : decode complet (corruption), images
+    decodees vs images annoncees (troncature), desync audio/video au
+    demarrage. Chaque message ffmpeg est classe : defaut d'horodatage ->
+    avertissement, tout autre -> erreur (ffmpeg peut finir avec le code 0
+    tout en signalant un fichier abime, ex. "File ended prematurely").
     `on_progress(percent)` (0-99 pendant le decodage, jamais 100 --
     reserve a l'appelant une fois le rapport final construit) est
     appele au fil du decodage via -progress pipe:1. `cancel_event` :
@@ -85,34 +179,42 @@ def verify_video_file(
     streams = probe.get("streams", [])
     video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
     audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    expected_frames, frame_rate = _expected_video_frames(video_stream, total_duration)
 
     errors: list[str] = []
+    warnings: list[str] = []
     # `-map 0` mappe AUSSI les pistes de sous-titres --
     # certains codecs de sous-titres (ex. tx3g) n'ont pas d'encodeur par
     # defaut pour le format `null`, ffmpeg echoue immediatement
     # ("Automatic encoder selection failed [...] Default encoder for
     # format null (codec none) is probably disabled") sans decoder une
-    # seule frame. Consequence en cascade : `out_time_ms` reste a 0,
-    # faussement interprete plus bas comme "fichier probablement
-    # tronque" -- alors que le fichier est parfaitement valide (reproduit
-    # et corrige avec un vrai fichier .m4v reel). On ne s'interesse
-    # qu'a l'integrite video/audio ici, jamais aux sous-titres -- `?`
-    # rend chaque type de piste optionnel (jamais d'echec si l'un des
-    # deux est absent, ex. un fichier audio seul).
+    # seule frame. On ne s'interesse qu'a l'integrite video/audio ici,
+    # jamais aux sous-titres -- `?` rend chaque type de piste optionnel
+    # (jamais d'echec si l'un des deux est absent, ex. un fichier audio
+    # seul). Pas de `-xerror` : le decodage va jusqu'au bout pour compter
+    # les images et rapporter TOUS les problemes, pas seulement le premier.
+    # `-fps_mode passthrough` : ni image dupliquee ni supprimee, le
+    # compteur `frame=` reflete ce que le fichier contient vraiment.
     proc = subprocess.Popen(
-        ["ffmpeg", "-v", "error", "-xerror", "-i", path, "-map", "0:v?", "-map", "0:a?",
-         "-f", "null", "-progress", "pipe:1", "-nostats", "-"],
+        ["ffmpeg", "-v", "error", "-i", path, "-map", "0:v?", "-map", "0:a?",
+         "-fps_mode", "passthrough", "-f", "null", "-progress", "pipe:1", "-nostats", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
 
     last_out_time_seconds = 0.0
+    decoded_frames = 0
     for line in proc.stdout:
         if cancel_event is not None and cancel_event.is_set():
             proc.terminate()
             proc.wait()
             raise OperationCancelled("Vérification annulée.")
         line = line.strip()
-        if line.startswith("out_time_ms="):
+        if line.startswith("frame="):
+            try:
+                decoded_frames = int(line.split("=", 1)[1])
+            except ValueError:
+                pass
+        elif line.startswith("out_time_ms="):
             try:
                 last_out_time_seconds = int(line.split("=", 1)[1]) / 1_000_000
             except ValueError:
@@ -123,14 +225,24 @@ def verify_video_file(
     stderr_output = proc.stderr.read()
     returncode = proc.wait()
 
-    if returncode != 0:
-        stderr_lines = [line for line in stderr_output.splitlines() if line.strip()]
-        if stderr_lines:
-            errors.extend(f"Erreur de décodage : {line}" for line in stderr_lines)
-        else:
-            errors.append(f"Décodage interrompu (code {returncode}).")
+    stderr_lines = [line.strip() for line in stderr_output.splitlines() if line.strip()]
+    noise = [line for line in stderr_lines if _TIMESTAMP_NOISE.search(line)]
+    faults = [line for line in stderr_lines if not _TIMESTAMP_NOISE.search(line)]
+    errors.extend(_summarize(faults, "Erreur de décodage : "))
+    warnings.extend(_summarize(noise, "Horodatage : "))
+    if returncode != 0 and not faults:
+        errors.append(f"Décodage interrompu (code {returncode}).")
 
-    if total_duration > 0 and (total_duration - last_out_time_seconds) > DURATION_TOLERANCE_SECONDS:
+    if expected_frames > 0 and decoded_frames > 0:
+        tolerance = max(frame_rate * FRAME_TOLERANCE_SECONDS, expected_frames * FRAME_TOLERANCE_RATIO)
+        if expected_frames - decoded_frames > tolerance:
+            errors.append(
+                f"{decoded_frames} images décodées sur {expected_frames} annoncées "
+                f"({100 * decoded_frames / expected_frames:.0f} %) — fichier probablement tronqué."
+            )
+    elif total_duration > 0 and (total_duration - last_out_time_seconds) > DURATION_TOLERANCE_SECONDS:
+        # Repli sans compte d'images exploitable (cadence inconnue, fichier
+        # audio seul) : comparaison en temps, comme avant.
         errors.append(
             f"Durée réelle ({last_out_time_seconds:.1f}s) très inférieure à la durée "
             f"annoncée ({total_duration:.1f}s) — fichier probablement tronqué."
@@ -143,7 +255,7 @@ def verify_video_file(
         if gap > AV_SYNC_TOLERANCE_SECONDS:
             errors.append(f"Décalage audio/vidéo détecté ({gap:.2f}s) au démarrage.")
 
-    return VideoIntegrityReport(passed=len(errors) == 0, errors=errors)
+    return VideoIntegrityReport(passed=len(errors) == 0, errors=errors, warnings=warnings)
 
 
 def verify_staged_media(

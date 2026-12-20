@@ -322,3 +322,23 @@ def test_upload_client_tracker_busy_propagates():
     assert info.value is busy
     with pytest.raises(TrackerBusy):
         client.check_duplicates(1, "movie")
+
+
+def test_upload_torrent_marks_exclusive_only_when_asked():
+    bodies: list = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content)
+        return httpx.Response(201, json={"id": 1, "url": "/torrents/a"})
+
+    client = _client_with_handler(handler)
+    common = dict(
+        torrent_bytes=b"t", nfo_bytes=b"n", torrent_filename="X.torrent", nfo_filename="X.nfo",
+        title="X", description="X" * 20, category_id=1, subcategory_id=6, options={},
+    )
+    client.upload_torrent(**common)
+    client.upload_torrent(**common, exclusive=True)
+
+    assert b'name="isExclusive"' not in bodies[0]
+    assert b'name="isExclusive"' in bodies[1]
+    assert b"true" in bodies[1].split(b'name="isExclusive"', 1)[1][:40]

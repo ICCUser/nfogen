@@ -110,6 +110,9 @@ export default function UploadPrepPanel({
   const [sentDirect, setSentDirect] = useState<Record<number, boolean>>({});
   const [sendResults, setSendResults] = useState<Record<number, SendToTrackerResult>>({});
   const [sendErrors, setSendErrors] = useState<Record<number, string>>({});
+  // Case "Exclusif" par groupe : ne concerne que l'upload direct (un
+  // brouillon se marque exclusif sur le site, au moment de le finaliser).
+  const [exclusive, setExclusive] = useState<Record<number, boolean>>({});
   // Verification d'integrite AVANT un upload direct (AUTOMATION.md,
   // sous-projet 7) -- jamais pour un brouillon. Cle : par index de
   // groupe, comme les autres etats de ce composant.
@@ -338,6 +341,7 @@ export default function UploadPrepPanel({
         seasonNumber: seasonNumber ?? undefined,
         draftId: direct ? undefined : sendResults[index]?.draft_id,
         direct,
+        exclusive: direct && (exclusive[index] ?? false),
       });
       setSendResults((prev) => ({ ...prev, [index]: result }));
       setSentDirect((prev) => ({ ...prev, [index]: direct }));
@@ -515,6 +519,19 @@ export default function UploadPrepPanel({
               >
                 {sending?.index === index && sending.direct ? "Envoi…" : "Uploader directement"}
               </ConfirmButton>
+              <label
+                className="flex items-center gap-1.5 text-xs text-ink-dim"
+                title="Upload direct seulement : marque le torrent comme exclusif au tracker. Pour un brouillon, l'exclusivité se coche sur le site."
+              >
+                <input
+                  type="checkbox"
+                  checked={exclusive[index] ?? false}
+                  onChange={(e) => setExclusive((prev) => ({ ...prev, [index]: e.target.checked }))}
+                  disabled={sending !== null}
+                  className="h-4 w-4 rounded border-line-strong"
+                />
+                Exclusif
+              </label>
             </div>
           )}
           {integrityJobs[index] && (

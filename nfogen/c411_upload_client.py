@@ -179,6 +179,7 @@ class C411UploadClient:
         description_format: str = "standard",
         uploader_note: Optional[str] = None,
         tmdb_data: Optional[dict[str, Any]] = None,
+        exclusive: bool = False,
     ) -> dict[str, Any]:
         """`POST /api/torrents` : upload DIRECT, distinct des brouillons
         (voir `create_draft`) -- part reellement en moderation ("Team
@@ -189,7 +190,11 @@ class C411UploadClient:
         `tmdbData` envoyes comme des chaines JSON dans le formulaire. La
         forme exacte de la reponse n'a pas encore ete confirmee en
         conditions reelles (contrairement au format des brouillons, deja
-        verifie) -- a ajuster si le premier essai reel differe."""
+        verifie) -- a ajuster si le premier essai reel differe.
+
+        `exclusive=True` ajoute `isExclusive=true` au formulaire : torrent
+        marque exclusif au tracker. Champ omis sinon (comportement par
+        defaut du tracker inchange)."""
         data: dict[str, Any] = {
             "title": title,
             "description": description,
@@ -202,6 +207,8 @@ class C411UploadClient:
             data["uploaderNote"] = uploader_note
         if tmdb_data:
             data["tmdbData"] = json.dumps(tmdb_data)
+        if exclusive:
+            data["isExclusive"] = "true"
         files = {
             "torrent": (torrent_filename, torrent_bytes, "application/x-bittorrent"),
             "nfo": (nfo_filename, nfo_bytes, "text/plain"),
