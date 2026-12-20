@@ -87,7 +87,10 @@ class QBittorrentClient:
             self._login()
         data: dict[str, str] = {"savepath": save_path}
         if paused:
+            # "paused" jusqu'a qBittorrent 4, "stopped" depuis la 5 (l'autre
+            # nom est ignore) : on envoie les deux.
             data["paused"] = "true"
+            data["stopped"] = "true"
         if tags:
             data["tags"] = tags
         try:
@@ -103,7 +106,7 @@ class QBittorrentClient:
             raise QBittorrentError(f"qBittorrent a refusé le torrent : {response.text.strip()}")
 
     def resume(self, torrent_hash: str) -> None:
-        """`POST /api/v2/torrents/resume` (hashes=<hash>) -- reprend un
+        """`POST /api/v2/torrents/start` (ou `resume`) (hashes=<hash>) -- reprend un
         torrent ajoute en pause (voir seed_match_job_runner.py). Ne
         verifie pas le corps de la reponse (qBittorrent renvoie
         generalement un corps vide sur ce endpoint, contrairement a
@@ -112,9 +115,14 @@ class QBittorrentClient:
         if not self._logged_in:
             self._login()
         try:
+            # "start" depuis qBittorrent 5 ; "resume" (404 en 5) avant.
             response = self._client.post(
-                f"{self._base_url}/api/v2/torrents/resume", data={"hashes": torrent_hash},
+                f"{self._base_url}/api/v2/torrents/start", data={"hashes": torrent_hash},
             )
+            if response.status_code == 404:
+                response = self._client.post(
+                    f"{self._base_url}/api/v2/torrents/resume", data={"hashes": torrent_hash},
+                )
             response.raise_for_status()
         except httpx.HTTPError as exc:
             raise QBittorrentError(f"Reprise du torrent {torrent_hash} échouée : {exc}") from exc

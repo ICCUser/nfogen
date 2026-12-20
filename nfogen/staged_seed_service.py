@@ -51,16 +51,41 @@ def _tracker() -> Optional[Any]:
     )
 
 
-def _client_hashes() -> tuple[set[str], Optional[str]]:
+_RUNNING_COMPLETE_STATES = {"stalledUP", "uploading", "forcedUP", "queuedUP"}
+
+
+def _client_torrents() -> tuple[dict[str, dict[str, Any]], Optional[str]]:
     qb = _qbittorrent()
     if qb is None:
-        return set(), "qBittorrent non configuré."
+        return {}, "qBittorrent non configuré."
     try:
-        return {str(t.get("hash") or "").lower() for t in qb.list_torrents()}, None
+        return {str(t.get("hash") or "").lower(): t for t in qb.list_torrents()}, None
     except QBittorrentError as exc:
-        return set(), str(exc)
+        return {}, str(exc)
     finally:
         qb.close()
+
+
+def _client_hashes() -> tuple[set[str], Optional[str]]:
+    torrents, error = _client_torrents()
+    return set(torrents), error
+
+
+def heal_failed() -> int:
+    """Leve la raison d'echec d'un titre dont le torrent tourne, complet, dans
+    qBittorrent (lance a la main, ou echec a tort) : il passe "en seed"."""
+    torrents, error = _client_torrents()
+    if error is not None:
+        return 0
+    healed = 0
+    for infohash, entry in staged_seed_store.get_all().items():
+        torrent = torrents.get(infohash)
+        if not entry.get("reason") or torrent is None:
+            continue
+        if torrent.get("progress") == 1.0 and torrent.get("state") in _RUNNING_COMPLETE_STATES:
+            staged_seed_store.record_seeded(infohash, auto=bool(entry.get("auto")))
+            healed += 1
+    return healed
 
 
 def staged_overview() -> dict[str, Any]:
@@ -139,6 +164,7 @@ def catch_up() -> int:
     puis verification C411. Ne leve jamais d'exception."""
     started = 0
     try:
+        heal_failed()
         if gapscan_config_store.effective_auto_seed():
             hashes, error = _client_hashes()
             if error is None:

@@ -186,7 +186,8 @@ def test_add_torrent_sends_paused_and_tags_when_given():
     client = _client(handler)
     client.add_torrent(b"x", "/data/staging", paused=True, tags="NFOGEN")
 
-    assert b"paused" in captured["content"]
+    assert b'name="paused"' in captured["content"]
+    assert b'name="stopped"' in captured["content"]  # qBittorrent >= 5 ignore "paused"
     assert b"true" in captured["content"]
     assert b"NFOGEN" in captured["content"]
 
@@ -204,6 +205,7 @@ def test_add_torrent_omits_paused_and_tags_by_default():
     client.add_torrent(b"x", "/data/staging")
 
     assert b"paused" not in captured["content"]
+    assert b"stopped" not in captured["content"]
     assert b"tags" not in captured["content"]
 
 
@@ -220,8 +222,23 @@ def test_resume_logs_in_then_posts_hash():
     client.resume("abc123")
 
     assert calls[0][0] == "/api/v2/auth/login"
-    assert calls[1][0] == "/api/v2/torrents/resume"
+    assert calls[1][0] == "/api/v2/torrents/start"  # qBittorrent >= 5
     assert b"abc123" in calls[1][1]
+
+
+def test_resume_falls_back_to_v4_endpoint():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/api/v2/auth/login":
+            return httpx.Response(200, text="Ok.")
+        if request.url.path == "/api/v2/torrents/start":
+            return httpx.Response(404)
+        return httpx.Response(200, text="")
+
+    _client(handler).resume("abc123")
+    assert calls[1:] == ["/api/v2/torrents/start", "/api/v2/torrents/resume"]
 
 
 def test_resume_wraps_http_errors():

@@ -10,9 +10,17 @@ from typing import Any, Literal, Optional
 _POLL_INTERVAL_SECONDS = 1.5
 CHECK_TIMEOUT_SECONDS = 300.0
 
-# "checkedUP" : qBittorrent >= 5 ; "pausedUP" avant. "queuedUP" : file pleine.
-VERIFIED_COMPLETE_STATES = {"pausedUP", "queuedUP", "checkedUP"}
-VERIFIED_MISMATCH_STATES = {"missingFiles", "error"}
+# Verification terminee, fichier complet (progression 100 %) : a l'arret
+# ("pausedUP" jusqu'a qBittorrent 4, "stoppedUP" depuis la 5), en file, ou
+# deja lance (qBittorrent peut demarrer le torrent de lui-meme).
+VERIFIED_COMPLETE_STATES = {
+    "pausedUP", "stoppedUP", "queuedUP", "checkedUP", "stalledUP", "uploading", "forcedUP",
+}
+# Verification terminee, fichier incomplet ou absent : a l'arret, en erreur,
+# ou en train de telecharger ce qui manque.
+VERIFIED_MISMATCH_STATES = {
+    "missingFiles", "error", "pausedDL", "stoppedDL", "queuedDL", "downloading", "stalledDL", "forcedDL",
+}
 
 CheckOutcome = Literal["complete", "mismatch", "timeout", "cancelled"]
 

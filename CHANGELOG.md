@@ -9,6 +9,14 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Corrigé
+
+- Mise en seed avec qBittorrent 5 : le torrent est bien ajouté à l'arrêt
+  (`stopped`), relancé par `/torrents/start`, et les états de la v5
+  (`stoppedUP`, `stalledUP`…) sont reconnus. Avant, chaque mise en seed
+  finissait en « Vérification qBittorrent trop longue » alors que le
+  torrent tournait. Les titres concernés repassent « en seed » tout seuls.
+
 ## [3.3.0] - 2026-12-19
 
 ### Ajouté

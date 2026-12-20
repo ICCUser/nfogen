@@ -22,13 +22,15 @@ TITLES = [
 
 
 class FakeQB:
-    def __init__(self, hashes=(), fail=False):
-        self._hashes, self._fail = hashes, fail
+    def __init__(self, hashes=(), fail=False, states=None):
+        self._hashes, self._fail, self._states = hashes, fail, states or {}
 
     def list_torrents(self):
         if self._fail:
             raise QBittorrentError("qBittorrent injoignable")
-        return [{"hash": h, "state": "uploading", "progress": 1.0} for h in self._hashes]
+        return [
+            {"hash": h, **self._states.get(h, {"state": "uploading", "progress": 1.0})} for h in self._hashes
+        ]
 
     def close(self):
         pass
@@ -185,3 +187,23 @@ def test_seed_after_commit_matches_by_file_name(monkeypatch):
     monkeypatch.setattr(stage_seed_job_runner, "seed_one", lambda t, auto: seeded.append(t.release_name))
     staged_seed_service.seed_after_commit("/st/sub/../Waiting.2021.1080p-T.torrent")
     assert seeded == ["Waiting.2021.1080p-T"]
+
+
+def test_catch_up_heals_failed_title_running_complete(monkeypatch):
+    monkeypatch.setattr(staged_seed_service, "_qbittorrent", lambda: FakeQB(["aaa", "bbb"]))
+    monkeypatch.setattr(staged_seed_service, "_tracker", lambda: None)
+    staged_seed_store.record_failure("bbb", "Vérification qBittorrent trop longue")
+    staged_seed_service.catch_up()
+    entry = staged_seed_store.get_all()["bbb"]
+    assert entry["reason"] is None and entry["seeded_at"] is not None and entry["auto"] is False
+    items = {i["release_name"]: i for i in staged_seed_service.staged_overview()["items"]}
+    assert items["Waiting.2021.1080p-T"]["state"] == "seeding"
+
+
+def test_catch_up_keeps_failure_when_incomplete(monkeypatch):
+    qb = FakeQB(["aaa", "bbb"], states={"bbb": {"state": "stoppedDL", "progress": 0.4}})
+    monkeypatch.setattr(staged_seed_service, "_qbittorrent", lambda: qb)
+    monkeypatch.setattr(staged_seed_service, "_tracker", lambda: None)
+    staged_seed_store.record_failure("bbb", "Vérification qBittorrent incomplète")
+    staged_seed_service.catch_up()
+    assert staged_seed_store.get_all()["bbb"]["reason"] == "Vérification qBittorrent incomplète"
