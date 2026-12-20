@@ -207,3 +207,152 @@ def test_catch_up_keeps_failure_when_incomplete(monkeypatch):
     staged_seed_store.record_failure("bbb", "Vérification qBittorrent incomplète")
     staged_seed_service.catch_up()
     assert staged_seed_store.get_all()["bbb"]["reason"] == "Vérification qBittorrent incomplète"
+
+
+# --------------------------------------------------------------------------- #
+# Verdict des titres mis en scene, remplacer, retirer
+# --------------------------------------------------------------------------- #
+def _gap_result(local_paths, matches, radarr_id=7):
+    from nfogen.gapscan import GapResult, GapStatus
+    from nfogen.quality import parse_release_name
+
+    return GapResult(
+        media_type="movie", title="X", year=2020, season_number=None, imdb_id=None, tmdb_id="1",
+        tvdb_id=None, status=GapStatus.COVERED, local_quality=parse_release_name("X.2020.1080p.BluRay-T"),
+        c411_matches=matches, local_paths=local_paths, path_resolved=True, radarr_movie_id=radarr_id,
+    )
+
+
+def _sized(name, size, infohash=None):
+    return TorznabRelease(title="X.C411.Name-GRP", guid="g1", link="l", size=size, infohash=infohash)
+
+
+def test_overview_flags_exact_duplicate(monkeypatch):
+    titles = [StagedTitle(release_name="Dup.2020-T", torrent_path="/st/Dup.2020-T.torrent", infohash="ddd",
+                          staged_at=1.0, error=None, size=4242)]
+    monkeypatch.setattr(staged_seed_service, "_titles", lambda: titles)
+    monkeypatch.setattr("nfogen.gapscan_runner.results",
+                        lambda **k: [_gap_result(["/m/a.mkv"], [_sized("x", 4242)])])
+    item = staged_seed_service.staged_overview()["items"][0]
+    assert item["block"]["kind"] == "on_tracker"
+    assert item["block"]["c411_name"] == "X.C411.Name-GRP"
+
+
+def test_overview_no_block_when_our_upload_is_online(monkeypatch):
+    titles = [StagedTitle(release_name="Mine.2020-T", torrent_path="/st/Mine.2020-T.torrent", infohash="mmm",
+                          staged_at=1.0, error=None, size=4242)]
+    monkeypatch.setattr(staged_seed_service, "_titles", lambda: titles)
+    monkeypatch.setattr("nfogen.gapscan_runner.results",
+                        lambda **k: [_gap_result(["/m/a.mkv"], [_sized("x", 4242)])])
+    staged_seed_store.record_c411("mmm", True)
+    assert staged_seed_service.staged_overview()["items"][0]["block"] is None
+
+
+def test_seed_all_skips_blocked(monkeypatch):
+    titles = [
+        StagedTitle(release_name="Dup", torrent_path="/st/Dup.torrent", infohash="ddd", staged_at=1.0,
+                    error=None, size=4242),
+        StagedTitle(release_name="Ok", torrent_path="/st/Ok.torrent", infohash="ooo", staged_at=1.0,
+                    error=None, size=1),
+    ]
+    monkeypatch.setattr(staged_seed_service, "_titles", lambda: titles)
+    monkeypatch.setattr(staged_seed_service, "_qbittorrent", lambda: FakeQB([]))
+    monkeypatch.setattr("nfogen.gapscan_runner.results",
+                        lambda **k: [_gap_result(["/m/a.mkv"], [_sized("x", 4242)])])
+    seeded = []
+    monkeypatch.setattr(
+        stage_seed_job_runner, "seed_one", lambda t, auto: seeded.append(t.release_name) or "j",
+    )
+    staged_seed_service.seed_all()
+    assert seeded == ["Ok"]
+
+
+class DeletingQB(FakeQB):
+    def __init__(self, hashes):
+        super().__init__(hashes)
+        self.deleted = []
+
+    def delete(self, torrent_hash):
+        self.deleted.append(torrent_hash)
+
+
+def _stage_real(tmp_path, release):
+    import torf
+
+    staging = tmp_path / "staging"
+    staging.mkdir(exist_ok=True)
+    media = staging / f"{release}.mkv"
+    media.write_bytes(b"video")
+    t = torf.Torrent(path=str(media), trackers=["http://t/a"], private=True)
+    t.generate()
+    torrent_path = staging / f"{release}.torrent"
+    t.write(str(torrent_path))
+    (staging / f"{release}.nfo").write_text("nfo", encoding="utf-8")
+    title = StagedTitle(release_name=release, torrent_path=str(torrent_path), infohash=t.infohash.lower(),
+                        staged_at=1.0, error=None, size=t.size)
+    return staging, media, title
+
+
+def test_remove_staged_deletes_only_staging_entries(tmp_path, monkeypatch):
+    staging, media, title = _stage_real(tmp_path, "Rel.2020-T")
+    outside = tmp_path / "library.mkv"
+    outside.write_bytes(b"video")
+    monkeypatch.setattr(gapscan_config_store, "effective_staging_dir", lambda: str(staging))
+    monkeypatch.setattr(staged_seed_service, "_titles", lambda: [title])
+    qb = DeletingQB([title.infohash])
+    monkeypatch.setattr(staged_seed_service, "_qbittorrent", lambda: qb)
+
+    staged_seed_service.remove_staged(title.infohash)
+
+    assert qb.deleted == [title.infohash]
+    assert list(staging.iterdir()) == []
+    assert outside.exists()
+
+
+def test_remove_staged_keeps_files_used_by_c411_torrent(tmp_path, monkeypatch):
+    staging, media, title = _stage_real(tmp_path, "Rel.2020-T")
+    monkeypatch.setattr(gapscan_config_store, "effective_staging_dir", lambda: str(staging))
+    monkeypatch.setattr(staged_seed_service, "_titles", lambda: [title])
+    monkeypatch.setattr(staged_seed_service, "_qbittorrent", lambda: DeletingQB([]))
+
+    staged_seed_service.remove_staged(title.infohash, keep=[str(media)])
+
+    assert media.exists()
+    assert not (staging / "Rel.2020-T.torrent").exists()
+
+
+def test_remove_staged_rejects_path_escape(tmp_path, monkeypatch):
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    title = StagedTitle(release_name="../outside", torrent_path=str(staging / "x.torrent"), infohash="eee",
+                        staged_at=1.0, error=None)
+    monkeypatch.setattr(gapscan_config_store, "effective_staging_dir", lambda: str(staging))
+    monkeypatch.setattr(staged_seed_service, "_titles", lambda: [title])
+    with pytest.raises(ValueError):
+        staged_seed_service.remove_staged("eee")
+
+
+def test_replace_requires_on_tracker_block(monkeypatch):
+    monkeypatch.setattr("nfogen.gapscan_runner.results", lambda **k: [])
+    with pytest.raises(ValueError):
+        staged_seed_service.replace_with_c411("bbb")
+
+
+def test_replace_starts_cross_seed(monkeypatch):
+    titles = [StagedTitle(release_name="Dup", torrent_path="/st/Dup.torrent", infohash="ddd", staged_at=1.0,
+                          error=None, size=4242)]
+    monkeypatch.setattr(staged_seed_service, "_titles", lambda: titles)
+    monkeypatch.setattr(gapscan_config_store, "effective_staging_dir", lambda: "/staging")
+    monkeypatch.setattr(staged_seed_service, "_tracker", lambda: object())
+    monkeypatch.setattr("nfogen.gapscan_runner.results",
+                        lambda **k: [_gap_result(["/m/a.mkv"], [_sized("x", 4242)])])
+    seen = {}
+
+    def fake_start(tracker, qb, guid, local_paths, staging_dir, release_name, on_done=None):
+        seen.update(guid=guid, local_paths=local_paths, staging_dir=staging_dir, release_name=release_name)
+        return "job-x"
+
+    monkeypatch.setattr("nfogen.seed_match_job_runner.start", fake_start)
+    assert staged_seed_service.replace_with_c411("ddd") == "job-x"
+    assert seen == {"guid": "g1", "local_paths": ["/m/a.mkv"], "staging_dir": "/staging",
+                    "release_name": "X.C411.Name-GRP"}

@@ -4553,6 +4553,33 @@ def test_staged_seed_unavailable_is_400(reload_api, monkeypatch):
     assert resp.status_code == 400 and "qBittorrent" in resp.json()["detail"]
 
 
+def test_staged_remove_and_replace_routes(reload_api, monkeypatch):
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+    removed = []
+    monkeypatch.setattr(mod.staged_seed_service, "remove_staged", lambda h: removed.append(h))
+    monkeypatch.setattr(mod.staged_seed_service, "replace_with_c411", lambda h: "job-r")
+    assert client.post("/gapscan/staged/abc/remove").json() == {"status": "removed"}
+    assert removed == ["abc"]
+    assert client.post("/gapscan/staged/abc/replace").json() == {"job_id": "job-r"}
+
+
+def test_staged_remove_replace_404_and_400(reload_api, monkeypatch):
+    mod = reload_api(NFOGEN_API_TOKEN=None)
+    client = TestClient(mod.app)
+
+    def unknown(h):
+        raise LookupError("Titre mis en scène inconnu.")
+
+    def refused(h):
+        raise ValueError("Ce titre n'est pas un doublon d'une release C411.")
+
+    monkeypatch.setattr(mod.staged_seed_service, "remove_staged", unknown)
+    monkeypatch.setattr(mod.staged_seed_service, "replace_with_c411", refused)
+    assert client.post("/gapscan/staged/zzz/remove").status_code == 404
+    assert client.post("/gapscan/staged/abc/replace").status_code == 400
+
+
 def test_seed_queue_add_removed(reload_api):
     mod = reload_api(NFOGEN_API_TOKEN=None)
     client = TestClient(mod.app)

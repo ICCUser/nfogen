@@ -45,6 +45,15 @@ def record_c411(infohash: str, online: bool, at: Optional[float] = None) -> None
     )
 
 
+def forget(infohash: str) -> None:
+    try:
+        conn = db.connect()
+        with conn:
+            conn.execute("DELETE FROM staged_seed WHERE infohash = ?", (infohash,))
+    except Exception as exc:  # noqa: BLE001 -- jamais propager, voir docstring
+        logger.warning("Suppression de l'etat de seed impossible (%s)", type(exc).__name__)
+
+
 def get_all() -> dict[str, dict[str, Any]]:
     try:
         rows = db.connect().execute(

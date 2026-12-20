@@ -23,6 +23,7 @@ class StagedTitle:
     infohash: Optional[str]
     staged_at: float
     error: Optional[str]
+    size: Optional[int] = None  # taille totale des fichiers du torrent
 
 
 def _read(path: Path) -> StagedTitle:
@@ -31,14 +32,17 @@ def _read(path: Path) -> StagedTitle:
         staged_at = path.stat().st_mtime
     except OSError:
         staged_at = 0.0
+    size: Optional[int] = None
     try:
-        infohash: Optional[str] = torf.Torrent.read(str(path)).infohash.lower()
+        torrent = torf.Torrent.read(str(path))
+        infohash: Optional[str] = torrent.infohash.lower()
+        size = torrent.size
         error = None
     except Exception as exc:  # noqa: BLE001 -- un fichier illisible reste liste avec son erreur
         infohash, error = None, f"Torrent illisible ({type(exc).__name__})"
     return StagedTitle(
         release_name=release_name, torrent_path=str(path), infohash=infohash,
-        staged_at=staged_at, error=error,
+        staged_at=staged_at, error=error, size=size,
     )
 
 

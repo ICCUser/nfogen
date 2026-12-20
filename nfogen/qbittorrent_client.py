@@ -127,6 +127,20 @@ class QBittorrentClient:
         except httpx.HTTPError as exc:
             raise QBittorrentError(f"Reprise du torrent {torrent_hash} échouée : {exc}") from exc
 
+    def delete(self, torrent_hash: str) -> None:
+        """`POST /api/v2/torrents/delete` -- retire le torrent du client SANS
+        jamais supprimer ses fichiers (`deleteFiles=false`)."""
+        if not self._logged_in:
+            self._login()
+        try:
+            response = self._client.post(
+                f"{self._base_url}/api/v2/torrents/delete",
+                data={"hashes": torrent_hash, "deleteFiles": "false"},
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise QBittorrentError(f"Retrait du torrent {torrent_hash} échoué : {exc}") from exc
+
     def list_torrents(self) -> list[dict[str, Any]]:
         """`GET /api/v2/torrents/info` brut -- lecture seule, pour afficher
         ce qui est actuellement en seed (nom, taille, progression, ratio,

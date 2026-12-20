@@ -250,3 +250,17 @@ def test_resume_wraps_http_errors():
     client = _client(handler)
     with pytest.raises(QBittorrentError, match="[Rr]eprise"):
         client.resume("abc123")
+
+
+def test_delete_keeps_files():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v2/auth/login":
+            return httpx.Response(200, text="Ok.")
+        seen["path"], seen["body"] = request.url.path, request.content
+        return httpx.Response(200, text="")
+
+    _client(handler).delete("abc123")
+    assert seen["path"] == "/api/v2/torrents/delete"
+    assert b"hashes=abc123" in seen["body"] and b"deleteFiles=false" in seen["body"]

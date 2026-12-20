@@ -363,12 +363,13 @@ def test_run_skips_add_when_already_in_client(monkeypatch):
     qb = PresentQBittorrent([{"hash": "abc123", "progress": 1.0, "state": "stalledUP"}])
     calls = []
     job_id = seed_match_job_runner.start(
-        FakeTracker(), qb, "guid-1", [], "/staging", "Movie.2020-TEAM", on_done=lambda: calls.append(1),
+        FakeTracker(), qb, "guid-1", [], "/staging", "Movie.2020-TEAM",
+        on_done=lambda torrent: calls.append(torrent.infohash),
     )
     status = _wait_until_terminal(job_id)
     assert status["state"] == "done"
     assert qb._added is None
-    assert calls == [1]
+    assert calls == ["abc123"]
 
 
 def test_run_calls_on_done_after_check(monkeypatch):
@@ -377,12 +378,13 @@ def test_run_calls_on_done_after_check(monkeypatch):
     qb = FakeQBittorrent([{"hash": "abc123", "progress": 1.0, "state": "pausedUP"}])
     calls = []
     job_id = seed_match_job_runner.start(
-        FakeTracker(), qb, "guid-1", [], "/staging", "Movie.2020-TEAM", on_done=lambda: calls.append(1),
+        FakeTracker(), qb, "guid-1", [], "/staging", "Movie.2020-TEAM",
+        on_done=lambda torrent: calls.append(torrent.infohash),
     )
     status = _wait_until_terminal(job_id)
     assert status["state"] == "done"
     assert qb._added["save_path"] == "/staging"
-    assert calls == [1]
+    assert calls == ["abc123"]
 
 
 def test_run_on_done_failure_keeps_done(monkeypatch):
@@ -390,7 +392,7 @@ def test_run_on_done_failure_keeps_done(monkeypatch):
     monkeypatch.setattr("nfogen.seed_match_job_runner._POLL_INTERVAL_SECONDS", 0.01)
     qb = FakeQBittorrent([{"hash": "abc123", "progress": 1.0, "state": "pausedUP"}])
 
-    def boom():
+    def boom(torrent):
         raise OSError("nettoyage impossible")
 
     job_id = seed_match_job_runner.start(FakeTracker(), qb, "guid-1", [], "/staging", "M", on_done=boom)

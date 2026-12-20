@@ -96,7 +96,7 @@ _jobs: dict[str, SeedMatchJobProgress] = {}
 def start(
     tracker_client: TorznabClient, qbittorrent_client: QBittorrentClient,
     guid: str, local_paths: list[str], staging_dir: str, release_name: str,
-    on_done: Optional[Callable[[], None]] = None,
+    on_done: Optional[Callable[[Any], None]] = None,
 ) -> str:
     job_id = uuid.uuid4().hex
     job = SeedMatchJobProgress(job_id=job_id, state=SeedMatchJobState.DOWNLOADING)
@@ -148,7 +148,7 @@ def _finish(
 def _run(
     handle: task_manager.TaskHandle, tracker_client: TorznabClient,
     qbittorrent_client: QBittorrentClient, guid: str, local_paths: list[str], staging_dir: str,
-    release_name: str, on_done: Optional[Callable[[], None]] = None,
+    release_name: str, on_done: Optional[Callable[[Any], None]] = None,
 ) -> None:
     job_id = handle.id
     cancel_event = handle.cancel_event
@@ -189,7 +189,7 @@ def _run(
             _finish(handle, SeedMatchJobState.DONE, result={"warning": None})
             if on_done is not None:
                 try:
-                    on_done()
+                    on_done(torrent)
                 except Exception:  # noqa: BLE001 -- le seed est fait, seul le nettoyage a echoue
                     logger.exception("Nettoyage après cross-seed impossible")
         elif outcome == "mismatch":

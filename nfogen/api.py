@@ -1771,6 +1771,32 @@ def gapscan_staged_seed(infohash: str) -> dict[str, str]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/gapscan/staged/{infohash}/remove", dependencies=[Depends(require_token)])
+def gapscan_staged_remove(infohash: str) -> dict[str, str]:
+    """Retire un titre mis en scene (torrent hors de qBittorrent, fichiers de
+    mise en scene supprimes ; la mediatheque n'est jamais touchee)."""
+    _require_gapscan_available()
+    try:
+        staged_seed_service.remove_staged(infohash)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (ValueError, QBittorrentError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"status": "removed"}
+
+
+@app.post("/gapscan/staged/{infohash}/replace", dependencies=[Depends(require_token)])
+def gapscan_staged_replace(infohash: str) -> dict[str, str]:
+    """Remplace un doublon exact par le cross-seed du torrent C411."""
+    _require_gapscan_available()
+    try:
+        return {"job_id": staged_seed_service.replace_with_c411(infohash)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/gapscan/seed-status", dependencies=[Depends(require_token)])
 def gapscan_seed_status() -> list[dict[str, Any]]:
     """Ce qui est ACTUELLEMENT en seed sur qBittorrent -- lecture seule,
