@@ -9,6 +9,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+## [3.4.1] - 2026-12-20
+
 ### Corrigé
 
 - « Mes seeds » retrouve aussi par son nom (titre et année, ou titre et
