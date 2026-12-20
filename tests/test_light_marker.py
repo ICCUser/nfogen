@@ -63,8 +63,21 @@ def test_pure_source_exempt():
     ) is None
 
 
-def test_webrip_checked():
-    issue = light_marker_issue("F.2020.1080p.WEBRip.x265-T", "1080", "h265", "WEBRip", 2_000_000, None, CFG)
+@pytest.mark.parametrize("source", ["WEBRip", "WEBRip.NF", "HDTV", "DVDRip"])
+def test_marker_only_for_bluray_encodes(source):
+    # Bluray.HDLight / Bluray.4KLight : un WEBRip leger garde son nom (badge
+    # "Bitrate faible" cote tracker), jamais de marqueur exige ni refuse.
+    low = light_marker_issue(f"F.2020.1080p.{source}.x265-T", "1080", "h265", source, 2_000_000, None, CFG)
+    marked = light_marker_issue(
+        f"F.2020.1080p.{source}.HDLight.x265-T", "1080", "h265", source, 9_000_000, None, CFG,
+    )
+    assert low is None and marked is None
+
+
+def test_uhd_bluray_checked():
+    issue = light_marker_issue(
+        "F.2020.2160p.UHD.BluRay.x265-T", "2160", "h265", "UHD.BluRay", 5_000_000, None, CFG,
+    )
     assert issue is not None and issue.kind == "missing"
 
 

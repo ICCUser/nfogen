@@ -2,9 +2,10 @@
 
 Regle du tracker (section `video.conformity.light_marker` du profil) : pour
 un encode, sous le seuil de son format (resolution x codec), le marqueur est
-obligatoire dans le titre ; a partir du seuil, il est interdit. Les sources
-de `bitrate_exempt_sources` (WEB-DL non reencode) et les sources pures
-(REMUX/BDMV/ISO) ne sont pas concernees.
+obligatoire dans le titre ; a partir du seuil, il est interdit. Seuls les
+encodes Blu-ray sont concernes (familles Bluray.HDLight / Bluray.4KLight) :
+WEBRip, HDTV, DVDRip et WEB-DL gardent leur nom quel que soit le debit, et
+les sources pures (REMUX/BDMV/ISO) non plus.
 
 Fonction pure : aucune conclusion sur un debit inconnu. Une borne basse du
 debit (analyse rapide) ne sert qu'a conclure "au-dessus du seuil".
@@ -56,6 +57,10 @@ def _exempt(source: Optional[str], config: dict[str, Any]) -> bool:
     return upper in exempt or (upper.startswith("WEB.") and "WEB" in exempt)
 
 
+def _is_bluray(source: Optional[str]) -> bool:
+    return bool(source) and "BLURAY" in source.upper().replace("-", ".").split(".")
+
+
 def light_marker_issue(
     name: str, resolution: Optional[str], codec: Optional[str], source: Optional[str],
     bit_rate_bps: Optional[float], bit_rate_floor_bps: Optional[float], config: dict[str, Any],
@@ -64,7 +69,7 @@ def light_marker_issue(
     family = normalize_codec(codec) or codec
     threshold = ((section.get("thresholds_kbps") or {}).get(resolution or "") or {}).get(family or "")
     marker = (section.get("markers") or {}).get(resolution or "")
-    if not threshold or not marker or _exempt(source, config):
+    if not threshold or not marker or _exempt(source, config) or not _is_bluray(source):
         return None
     present = _has_marker(name, marker)
     common = {
