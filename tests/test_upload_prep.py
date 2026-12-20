@@ -2689,3 +2689,11 @@ def test_season_pack_episode_original_names(monkeypatch):
     assert group.files[0].staged_name == "S05/Lucifer.S05E01.MULTI.1080p.WEB.x265-Frosties.mkv"
     assert group.files[1].staged_name == "S05/ep2.mkv"
     assert group.warnings.count(_UNKNOWN_ORIGINAL) == 1
+
+
+def test_language_hint_reads_vfi_and_vfq_from_french_track_title():
+    codes = _C411_AUDIO_LANGUAGE_CODES
+    assert _language_hint_from_audio_tracks(["fre", "eng"], codes, ["VFi", "Anglais"]) == "FRI+EN"
+    assert _language_hint_from_audio_tracks(["fre"], codes, ["VFQ"]) == "FRQ"
+    assert _language_hint_from_audio_tracks(["fre"], codes, ["Français VFF"]) == "FR"
+    assert _language_hint_from_audio_tracks(["eng"], codes, ["VFi"]) == "EN"

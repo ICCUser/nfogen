@@ -220,7 +220,14 @@ def _extraction_warning(filename: str) -> str:
     return f"[{filename}] Métadonnées illisibles : extraction MediaInfo échouée."
 
 
-def _language_hint_from_audio_tracks(audio_languages: list[str], language_codes: dict[str, str]) -> str:
+_FRENCH_VARIANT_IN_TITLE = (("FRI", re.compile(r"\bVFI\b", re.IGNORECASE)),
+                            ("FRQ", re.compile(r"\bVFQ\b", re.IGNORECASE)))
+
+
+def _language_hint_from_audio_tracks(
+    audio_languages: list[str], language_codes: dict[str, str],
+    audio_titles: Optional[list[Optional[str]]] = None,
+) -> str:
     """Construit un indice de langue a partir des VRAIES pistes audio du
     fichier (`extract_video_metadata`), jamais du nom de fichier -- comble
     un ecart reel (nom de fichier sans tag de langue, alors que le fichier
@@ -231,10 +238,16 @@ def _language_hint_from_audio_tracks(audio_languages: list[str], language_codes:
     langues sont combinees avec '+' (ex. 'FR+EN') pour que le profil
     detecte le prefixe MULTI attendu sur les releases multi-langues."""
     codes: list[str] = []
-    for lang in audio_languages:
+    titles = list(audio_titles or [])
+    for i, lang in enumerate(audio_languages):
         if not lang:
             continue
         code = language_codes.get(lang.strip().lower())
+        # Piste FR dont le titre dit VFI/VFQ (ex. "VFi") : la variante du
+        # titre de release suit la piste, pas le VFF par defaut.
+        title = titles[i] if i < len(titles) else None
+        if code == "FR" and title:
+            code = next((c for c, pat in _FRENCH_VARIANT_IN_TITLE if pat.search(title)), code)
         if code and code not in codes:
             codes.append(code)
     return "+".join(codes)
@@ -484,7 +497,10 @@ def preview_upload(
     hints: list[Optional[str]] = []
     for m in metas:
         title_tag = m.get("general_title") or ""
-        audio_hint = _language_hint_from_audio_tracks(m.get("audio_languages") or [], language_codes)
+        audio_hint = _language_hint_from_audio_tracks(
+            m.get("audio_languages") or [], language_codes,
+            [t.get("title") for t in m.get("audio_tracks") or []],
+        )
         # Exigence de moderation C411 :
         # "Les details video DV/HDR detectes dans le NFO/fichier doivent
         # aussi etre presents dans le titre de release" -- le nom de

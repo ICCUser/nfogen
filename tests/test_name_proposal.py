@@ -1112,3 +1112,13 @@ def test_extract_team_tag_still_strips_bracketed_tags():
     from nfogen.name_proposal import extract_team_tag
 
     assert extract_team_tag("[Group] Film.2020.1080p-TEAM [rarbg]") == "TEAM"
+
+
+def test_vfi_hint_from_track_title_gives_multi_vfi():
+    from nfogen import tracker_profile
+    config = tracker_profile.video_name_proposal_config("c411")
+    proposal = propose_video_release_name(
+        ["Meurs.Un.Autre.Jour.2002.MULTI.VFF.1080p.BluRay.DTS.5.1.x265-HD2.mkv"], config,
+        title_hints=["007 Die Another Day 2002 MULTi VFi 1080p BluRay DTS AC3 x265-HD2 FRI+EN"],
+    )
+    assert ".MULTI.VFI." in (proposal.name or "")

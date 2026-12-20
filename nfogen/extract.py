@@ -308,6 +308,7 @@ def _metadata_from_mediainfo(mi: Any, source: Path) -> dict[str, Any]:
             {
                 "language": t.language,
                 "channels": t.channel_s,
+                "title": getattr(t, "title", None),
                 "codec": t.format,
                 "commercial": getattr(t, "format_commercial_if_any", None),
                 "bit_rate_kbps": round(int(t.bit_rate) / 1000) if t.bit_rate else None,
