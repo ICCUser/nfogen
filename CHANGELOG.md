@@ -9,6 +9,8 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+## [3.4.0] - 2026-12-20
+
 ### Ajouté
 
 - Cross-seed d'une release déjà sur C411 avec ton propre fichier : bouton
