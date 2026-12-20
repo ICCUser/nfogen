@@ -318,6 +318,10 @@ def replace_with_c411(infohash: str) -> str:
         raise ValueError("qBittorrent, clé du tracker ou dossier de mise en scène non configuré.")
 
     def cleanup(torrent: Any) -> None:
+        # Le torrent C411 est le notre (upload pas encore vu en ligne) : rien
+        # a retirer, ce serait retirer le seed qui vient d'etre verifie.
+        if str(torrent.infohash).lower() == (title.infohash or ""):
+            return
         keep = [str(Path(staging_dir).joinpath(*item.parts)) for item in torrent.files]
         remove_staged(title.infohash or infohash, keep=keep)
 

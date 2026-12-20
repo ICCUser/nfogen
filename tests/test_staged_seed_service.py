@@ -375,3 +375,28 @@ def test_catch_up_skips_blocked(monkeypatch):
     monkeypatch.setattr(stage_seed_job_runner, "seed_one", lambda t, auto: seeded.append(t.release_name))
     staged_seed_service.catch_up()
     assert seeded == ["Ok"]
+
+
+def test_replace_cleanup_never_removes_when_c411_torrent_is_ours(monkeypatch):
+    titles = [StagedTitle(release_name="Dup", torrent_path="/st/Dup.torrent", infohash="ddd", staged_at=1.0,
+                          error=None, size=4242)]
+    monkeypatch.setattr(staged_seed_service, "_titles", lambda: titles)
+    monkeypatch.setattr(gapscan_config_store, "effective_staging_dir", lambda: "/staging")
+    monkeypatch.setattr(staged_seed_service, "_tracker", lambda: object())
+    monkeypatch.setattr("nfogen.gapscan_runner.results",
+                        lambda **k: [_gap_result(["/m/a.mkv"], [_sized("x", 4242)])])
+    captured = {}
+    monkeypatch.setattr(
+        "nfogen.seed_match_job_runner.start",
+        lambda *a, on_done=None, **k: captured.setdefault("on_done", on_done) and "job",
+    )
+    removed = []
+    monkeypatch.setattr(staged_seed_service, "remove_staged", lambda h, keep=(): removed.append(h))
+    staged_seed_service.replace_with_c411("ddd")
+
+    class SameTorrent:
+        infohash = "DDD"
+        files = ()
+
+    captured["on_done"](SameTorrent())
+    assert removed == []
