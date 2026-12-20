@@ -27,7 +27,7 @@ from . import (
     gapscan_runner,
     mediainfo_cache,
     original_names,
-    slots,
+    staging_rules,
     tracker_pacer,
     tracker_profile,
     transfer_rate,
@@ -381,11 +381,19 @@ def _preview_season_pack(
     if proposal.name is None:
         return GroupProposal(release_name=None, files=[], warnings=warnings, blocked=True)
 
-    refusals, conformity_warnings = _conformity_report([f.source_path for f in files], profile)
+    paths = [f.source_path for f in files]
+    facts = _first_facts(paths)
+    release_name, note = staging_rules.fix_light_marker(proposal.name, facts, profile)
+    if note:
+        warnings.append(note)
+    refusals, conformity_warnings = _conformity_report(paths, profile)
     warnings = warnings + conformity_warnings + [_CONFORMITY_PREFIX + r for r in refusals]
-    warnings = warnings + slot_warnings([f.source_path for f in files], profile)
+    block = staging_rules.slot_block(paths, facts, profile)
+    if block is not None:
+        warnings.append(block.message)
     return GroupProposal(
-        release_name=proposal.name, files=files, warnings=warnings, blocked=bool(refusals),
+        release_name=release_name, files=files, warnings=warnings,
+        blocked=bool(refusals) or block is not None,
     )
 
 
@@ -518,6 +526,11 @@ def preview_upload(
             proposals.append(GroupProposal(release_name=None, files=[], warnings=warnings, blocked=True))
             continue
 
+        group_facts = _first_facts(group_paths)
+        release_name, note = staging_rules.fix_light_marker(pack.name, group_facts, profile)
+        if note:
+            warnings.append(note)
+
         files: list[ProposedFile] = []
         unknown_original = False
         for path, filename, hint, audio, reenc in zip(
@@ -527,7 +540,9 @@ def preview_upload(
                 category="video", profile=profile, filenames=[filename], title_hints=[hint],
                 title_override=title_override, audio_overrides=[audio], reencoded=[reenc],
             )
-            base_name = single.name or pack.name
+            base_name = staging_rules.fix_light_marker(
+                single.name or pack.name, _file_facts(path), profile,
+            )[0]
             original = originals.get(filename) if originals is not None else None
             unknown_original = unknown_original or (originals is not None and original is None)
             staged_name = original or base_name + Path(filename).suffix
@@ -539,7 +554,7 @@ def preview_upload(
         if validator is not None:
             ctx = RenderContext(
                 profile=profile, category="video",
-                data={"release_name": pack.name, "video_metadata": group_metas},
+                data={"release_name": release_name, "video_metadata": group_metas},
             )
             try:
                 warnings = warnings + validator(ctx, "")
@@ -549,11 +564,13 @@ def preview_upload(
 
         refusals, conformity_warnings = _conformity_report(group_paths, profile)
         warnings = warnings + conformity_warnings + [_CONFORMITY_PREFIX + r for r in refusals]
-        warnings = warnings + slot_warnings(group_paths, profile)
-        blocked = blocked or bool(refusals)
+        block = staging_rules.slot_block(group_paths, group_facts, profile)
+        if block is not None:
+            warnings.append(block.message)
+        blocked = blocked or bool(refusals) or block is not None
 
         proposals.append(
-            GroupProposal(release_name=pack.name, files=files, warnings=warnings, blocked=blocked)
+            GroupProposal(release_name=release_name, files=files, warnings=warnings, blocked=blocked)
         )
     return proposals
 
@@ -617,30 +634,9 @@ def _conformity_report(paths: list[str], profile: str) -> tuple[list[str], list[
     return refusals, warnings
 
 
-_SLOT_PREFIX = "Slot C411 — "
-
-
-def slot_warnings(paths: list[str], profile: str) -> list[str]:
-    """Avertissement si le dernier scan connu de ces fichiers donne un slot
-    deja mieux occupe ("Battu") ou aucun slot (voir slots.py). Jamais
-    bloquant : le slot est une estimation, seule la conformite bloque."""
-    rules = slots.rules_for(profile)
-    if rules is None or not paths:
-        return []
-    wanted = set(paths)
-    result = next(
-        (r for r in gapscan_runner.results()
-         if r.media_type in ("movie", "series") and wanted & set(r.local_paths)),
-        None,
-    )
-    if result is None:
-        return []
-    facts = next((f for f in (_file_facts(p) for p in paths) if f), None)
-    quality = slots.local_quality(result.local_quality, result.local_paths)
-    verdict = slots.verdict_for(quality, facts, result.c411_matches, rules)
-    if verdict.status not in ("beaten", "no_slot"):
-        return []
-    return [_SLOT_PREFIX + verdict.reason]
+def _first_facts(paths: list[str]) -> Optional[dict]:
+    """Faits techniques du premier fichier lisible du groupe (None : aucun)."""
+    return next((f for f in (_file_facts(p) for p in paths) if f), None)
 
 
 def conformity_refusals(paths: list[str], profile: str) -> list[str]:
@@ -723,6 +719,14 @@ def commit_upload(
     refusals = conformity_refusals([f.source_path for f in files], profile)
     if refusals:
         raise ValueError(f"Envoi refusé, fichier non conforme aux règles du tracker : {refusals[0]}")
+    source_paths = [f.source_path for f in files]
+    facts = _first_facts(source_paths)
+    block = (
+        staging_rules.slot_block(source_paths, facts, profile)
+        or staging_rules.light_marker_block(release_name, facts, profile)
+    )
+    if block is not None:
+        raise ValueError(f"Mise en scène refusée : {block.message}")
 
     history_key = upload_history_store.processed_key(
         media_type, radarr_movie_id, sonarr_series_id, season_number
