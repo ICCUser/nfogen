@@ -312,6 +312,8 @@ export interface LibraryItem {
   slot_estimated?: boolean;
   /** Release du tracker de meme taille exacte (statut "on_tracker"). */
   on_tracker_release?: { name: string; guid: string; infohash: string | null } | null;
+  /** Le torrent C411 de ce titre tourne deja dans qBittorrent (cross-seed). */
+  cross_seeded?: boolean;
 }
 
 export type MediainfoState = "analyzed" | "pending" | "stale" | "error";
@@ -383,6 +385,12 @@ export interface SeasonPackRequest {
 // Mes seeds : titres mis en scene (un .torrent cree par nfogen dans le
 // dossier de mise en scene), a seeder ou deja en seed dans qBittorrent.
 // --------------------------------------------------------------------------- //
+export interface StagedBlock {
+  kind: "on_tracker" | "beaten" | "no_slot" | "light_marker";
+  message: string;
+  c411_name: string | null;
+}
+
 export interface StagedTitle {
   release_name: string;
   /** null : .torrent illisible (voir `error`). */
@@ -398,6 +406,9 @@ export interface StagedTitle {
   auto: boolean;
   /** Tache "Mise en seed" en cours pour ce titre. */
   job_id: string | null;
+  /** Raison pour laquelle ce titre ne partira pas sur C411 (doublon exact,
+   * slot battu ou absent, marqueur HDLight faux), ou null. */
+  block?: StagedBlock | null;
 }
 
 export interface StagedOverview {

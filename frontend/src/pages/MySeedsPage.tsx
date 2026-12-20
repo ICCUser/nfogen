@@ -6,7 +6,9 @@ import {
 } from "@tanstack/react-table";
 import { type SortingTableFeatures, sortingTableFeatures } from "../lib/tableFeatures";
 import SortableHeader from "../components/SortableHeader";
-import { getStagedTitles, recheckStaged, seedAllStaged, seedStaged, seedStatus } from "../api/client";
+import {
+  getStagedTitles, recheckStaged, removeStaged, replaceStagedWithC411, seedAllStaged, seedStaged, seedStatus,
+} from "../api/client";
 import { ApiError } from "../api/types";
 import type { SeedingTorrent, StagedOverview, StagedTitle } from "../api/types";
 import { formatBytes } from "../format";
@@ -119,6 +121,27 @@ export default function MySeedsPage() {
   const toSeed = overview?.items.filter((i) => i.state === "to_seed") ?? [];
   const seeding = overview?.items.filter((i) => i.state === "seeding") ?? [];
 
+  function blockActions(item: StagedTitle) {
+    if (!item.block || item.infohash === null) return null;
+    const infohash = item.infohash;
+    const replace = item.block.kind === "on_tracker";
+    function confirmAndRun() {
+      const question = replace
+        ? `Seeder le torrent C411 ${item.block?.c411_name ?? ""} à la place ? Notre torrent et nos fichiers `
+          + "de mise en scène seront supprimés une fois le seed lancé ; ton média n'est pas touché."
+        : "Retirer ce titre ? Son torrent et ses fichiers de mise en scène seront supprimés ; "
+          + "ton média n'est pas touché.";
+      if (!window.confirm(question)) return;
+      if (replace) run(infohash, () => replaceStagedWithC411(infohash), "Remplacement impossible.");
+      else run(infohash, () => removeStaged(infohash), "Retrait impossible.");
+    }
+    return (
+      <Button onClick={confirmAndRun} disabled={busy !== null}>
+        {replace ? "Remplacer par le torrent C411" : "Retirer"}
+      </Button>
+    );
+  }
+
   function seedLine(item: StagedTitle) {
     if (item.seeded_at === null) return null;
     return (
@@ -180,8 +203,9 @@ export default function MySeedsPage() {
                   <p className="text-xs text-ink-faint">Mis en scène le {formatDate(item.staged_at)}</p>
                   {item.error && <p className="text-xs text-crit">{item.error}</p>}
                   {!item.error && item.reason && <p className="text-xs text-warn">{item.reason}</p>}
+                  {item.block && <p className="text-xs text-warn">{item.block.message}</p>}
                 </div>
-                {item.infohash !== null && (
+                {item.block ? blockActions(item) : item.infohash !== null && (
                   item.job_id ? (
                     <span className="text-xs text-ink-dim">Mise en seed en cours…</span>
                   ) : (
@@ -216,9 +240,13 @@ export default function MySeedsPage() {
                 key={item.infohash ?? item.release_name}
                 className="flex flex-wrap items-center gap-3 rounded-md border border-line bg-surface p-3"
               >
-                <p className="min-w-0 flex-1 break-all font-mono text-sm text-ink">{item.release_name}</p>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="break-all font-mono text-sm text-ink">{item.release_name}</p>
+                  {item.block && <p className="text-xs text-warn">{item.block.message}</p>}
+                </div>
                 <C411Badge onC411={item.on_c411} />
                 {seedLine(item)}
+                {blockActions(item)}
               </li>
             ))}
           </ul>

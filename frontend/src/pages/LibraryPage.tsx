@@ -544,10 +544,10 @@ export default function LibraryPage() {
     }
   }
 
-  async function handleStartSeedMatch(item: LibraryItem) {
-    if (!item.seed_match) return;
+  async function handleStartSeedMatch(item: LibraryItem, release = item.seed_match) {
+    if (!release) return;
     try {
-      const { job_id } = await startSeedMatch(item.key, item.seed_match.guid, item.seed_match.release_name);
+      const { job_id } = await startSeedMatch(item.key, release.guid, release.release_name);
       await pollSeedMatchUntilTerminal(item.key, job_id);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Impossible de démarrer le seed.");
@@ -1332,6 +1332,25 @@ export default function LibraryPage() {
                         >
                           Seed possible
                         </Button>
+                      )}
+                      {item.status === "on_tracker" && item.on_tracker_release?.guid
+                        && !item.cross_seeded && !seedMatchJobs[item.key] && (
+                        <Button
+                          variant="link"
+                          onClick={() => handleStartSeedMatch(item, {
+                            guid: item.on_tracker_release!.guid, release_name: item.on_tracker_release!.name,
+                          })}
+                          className="text-sm"
+                          title={`Seeder le torrent C411 ${item.on_tracker_release.name} avec ton fichier`}
+                        >
+                          Cross-seed
+                        </Button>
+                      )}
+                      {item.cross_seeded && !seedMatchJobs[item.key] && (
+                        <span className="text-xs text-good">
+                          <Check size={12} aria-hidden="true" className="mr-1 inline-block align-[-2px]" />
+                          En seed
+                        </span>
                       )}
                       {seedMatchJobs[item.key]
                         && seedMatchJobs[item.key].state !== "done"

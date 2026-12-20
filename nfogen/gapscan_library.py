@@ -93,6 +93,8 @@ class LibraryItem:
     # "on_tracker", voir on_tracker.py et api._apply_on_tracker) : cles
     # name, guid, infohash. Calculee a l'affichage, jamais persistee.
     on_tracker_release: Optional[dict[str, Optional[str]]] = None
+    # Le torrent C411 de `on_tracker_release` tourne deja dans qBittorrent.
+    cross_seeded: bool = False
     # Chemins locaux de chaque fichier d'apres Radarr/Sonarr et les tables de
     # correspondance de chemins (simple substitution de prefixe, sans acces
     # disque) -- connus meme pour un titre jamais verifie sur le tracker,

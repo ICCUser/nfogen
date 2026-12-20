@@ -1512,6 +1512,7 @@ def _apply_on_tracker(items: list[Any], results: list[Any]) -> list[Any]:
     local (voir on_tracker.py). Inchanges : titre jamais scanne, erreur de
     scan, taille inconnue."""
     by_key = {gapscan_library.result_key(r): r for r in results if r.media_type in ("movie", "series")}
+    client_hashes: Optional[set[str]] = None
     out = []
     for item in items:
         result = by_key.get(item.key)
@@ -1521,10 +1522,13 @@ def _apply_on_tracker(items: list[Any], results: list[Any]) -> list[Any]:
         if match is None:
             out.append(item)
             continue
+        if client_hashes is None:
+            client_hashes = staged_seed_service.client_hashes_cached()
         out.append(replace(
             item, status="on_tracker", slot_code=None, slot_main=None, slot_reason=None,
             slot_estimated=False,
             on_tracker_release={"name": match.title, "guid": match.guid, "infohash": match.infohash},
+            cross_seeded=bool(match.infohash) and match.infohash.lower() in client_hashes,
         ))
     return out
 

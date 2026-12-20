@@ -519,6 +519,18 @@ export function seedStaged(infohash: string): Promise<{ job_id: string }> {
   return request<{ job_id: string }>(`/gapscan/staged/${encodeURIComponent(infohash)}/seed`, { method: "POST" });
 }
 
+/** POST /gapscan/staged/{infohash}/replace : cross-seed du torrent C411
+ * d'un doublon exact ; notre titre est retire une fois le seed lance. */
+export function replaceStagedWithC411(infohash: string): Promise<{ job_id: string }> {
+  return request<{ job_id: string }>(`/gapscan/staged/${encodeURIComponent(infohash)}/replace`, { method: "POST" });
+}
+
+/** POST /gapscan/staged/{infohash}/remove : retire le titre (torrent hors de
+ * qBittorrent, fichiers de mise en scene supprimes, media jamais touche). */
+export async function removeStaged(infohash: string): Promise<void> {
+  await request<{ status: string }>(`/gapscan/staged/${encodeURIComponent(infohash)}/remove`, { method: "POST" });
+}
+
 /** POST /gapscan/staged/seed-all : une tache par titre, a la suite. */
 export function seedAllStaged(): Promise<{ job_ids: string[] }> {
   return request<{ job_ids: string[] }>("/gapscan/staged/seed-all", { method: "POST" });

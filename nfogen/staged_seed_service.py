@@ -79,6 +79,21 @@ def _client_torrents() -> tuple[dict[str, dict[str, Any]], Optional[str]]:
         qb.close()
 
 
+_hash_cache: tuple[float, set[str]] = (0.0, set())
+
+
+def client_hashes_cached(max_age: float = 60.0) -> set[str]:
+    """Empreintes presentes dans qBittorrent, relues au plus une fois par
+    `max_age` secondes ; ensemble vide si le client est injoignable."""
+    global _hash_cache
+    now = time.monotonic()
+    if _hash_cache[0] and now - _hash_cache[0] < max_age:
+        return _hash_cache[1]
+    hashes, error = _client_hashes()
+    _hash_cache = (now, hashes if error is None else set())
+    return _hash_cache[1]
+
+
 def _client_hashes() -> tuple[set[str], Optional[str]]:
     torrents, error = _client_torrents()
     return set(torrents), error

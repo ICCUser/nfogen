@@ -8,9 +8,13 @@ vi.mock("../api/client", () => ({
   seedAllStaged: vi.fn(),
   recheckStaged: vi.fn(),
   seedStatus: vi.fn(),
+  replaceStagedWithC411: vi.fn(),
+  removeStaged: vi.fn(),
 }));
 
-import { getStagedTitles, recheckStaged, seedAllStaged, seedStaged, seedStatus } from "../api/client";
+import {
+  getStagedTitles, recheckStaged, removeStaged, replaceStagedWithC411, seedAllStaged, seedStaged, seedStatus,
+} from "../api/client";
 import MySeedsPage from "./MySeedsPage";
 import type { StagedTitle } from "../api/types";
 
@@ -32,6 +36,45 @@ beforeEach(() => {
   vi.mocked(seedAllStaged).mockReset().mockResolvedValue({ job_ids: ["j1"] });
   vi.mocked(recheckStaged).mockReset().mockResolvedValue({ checked: 1 });
   vi.mocked(seedStatus).mockReset().mockResolvedValue([]);
+  vi.mocked(replaceStagedWithC411).mockReset().mockResolvedValue({ job_id: "r1" });
+  vi.mocked(removeStaged).mockReset().mockResolvedValue(undefined);
+});
+
+describe("MySeedsPage — titres non envoyables", () => {
+  const duplicate = {
+    kind: "on_tracker" as const,
+    message: "Déjà sur C411 (même fichier) sous X.C411-GRP : remplace notre torrent par celui de C411.",
+    c411_name: "X.C411-GRP",
+  };
+
+  it("affiche la raison et masque Seeder", async () => {
+    vi.mocked(getStagedTitles).mockResolvedValue(overview([title({ block: duplicate })]));
+    render(<MySeedsPage />);
+    expect(await screen.findByText(duplicate.message)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Seeder" })).toBeNull();
+  });
+
+  it("Remplacer par le torrent C411 après confirmation", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(getStagedTitles).mockResolvedValue(
+      overview([title({ state: "seeding", seeded_at: 1700000000, block: duplicate })]),
+    );
+    render(<MySeedsPage />);
+    await user.click(await screen.findByRole("button", { name: "Remplacer par le torrent C411" }));
+    expect(replaceStagedWithC411).toHaveBeenCalledWith("abc");
+  });
+
+  it("Retirer refusé à la confirmation n'appelle rien", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    vi.mocked(getStagedTitles).mockResolvedValue(
+      overview([title({ block: { kind: "beaten", message: "Slot C411 — battu : mise en scène bloquée.", c411_name: null } })]),
+    );
+    render(<MySeedsPage />);
+    await user.click(await screen.findByRole("button", { name: "Retirer" }));
+    expect(removeStaged).not.toHaveBeenCalled();
+  });
 });
 
 describe("MySeedsPage", () => {

@@ -4481,6 +4481,18 @@ def test_library_on_tracker_replaces_slot_verdict(reload_api, monkeypatch):
     assert item["slot_code"] is None
 
 
+def test_library_marks_cross_seeded(reload_api, monkeypatch):
+    from dataclasses import replace
+
+    item, result = _slot_case(_NAME_1080, [("F.C411-GRP", 4_500_000_123)], size=4_500_000_123)
+    result = replace(result, c411_matches=[replace(result.c411_matches[0], infohash="ABC123")])
+    mod, client = _slot_client(reload_api, monkeypatch, [(item, result)])
+    monkeypatch.setattr(mod.staged_seed_service, "client_hashes_cached", lambda: {"abc123"})
+    assert client.get("/gapscan/library").json()["items"][0]["cross_seeded"] is True
+    monkeypatch.setattr(mod.staged_seed_service, "client_hashes_cached", lambda: set())
+    assert client.get("/gapscan/library").json()["items"][0]["cross_seeded"] is False
+
+
 def test_library_on_tracker_needs_exact_size(reload_api, monkeypatch):
     _, client = _slot_client(reload_api, monkeypatch, [
         _slot_case(_NAME_1080, [("F.2020.MULTI.VF2.2160p.WEB.H265-X", 4_500_000_124)], size=4_500_000_123),

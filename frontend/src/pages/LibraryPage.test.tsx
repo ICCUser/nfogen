@@ -258,6 +258,31 @@ describe("LibraryPage", () => {
     expect(badge).toHaveAttribute("title", "Déjà sur C411 : Matrix.1999.2160p.BluRay.x265-TEAM");
   });
 
+  it("propose « Cross-seed » sur un titre déjà sur C411", async () => {
+    const user = userEvent.setup();
+    const onTracker: LibraryItem = {
+      ...MATRIX_ITEM, status: "on_tracker",
+      on_tracker_release: { name: "Matrix.C411-GRP", guid: "g-c411", infohash: "h" },
+    };
+    vi.mocked(libraryResults).mockResolvedValue({ items: [onTracker], total: 1, season_packs: [] });
+    vi.mocked(startSeedMatch).mockRejectedValue(new Error("stop"));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Cross-seed" }));
+    expect(startSeedMatch).toHaveBeenCalledWith(onTracker.key, "g-c411", "Matrix.C411-GRP");
+  });
+
+  it("n'affiche pas « Cross-seed » quand le titre est déjà cross-seedé", async () => {
+    const onTracker: LibraryItem = {
+      ...MATRIX_ITEM, status: "on_tracker", cross_seeded: true,
+      on_tracker_release: { name: "Matrix.C411-GRP", guid: "g-c411", infohash: "h" },
+    };
+    vi.mocked(libraryResults).mockResolvedValue({ items: [onTracker], total: 1, season_packs: [] });
+    renderPage();
+    await screen.findByText(/Matrix \(1999\)/);
+    expect(screen.queryByRole("button", { name: "Cross-seed" })).toBeNull();
+    expect(screen.getByText("En seed")).toBeInTheDocument();
+  });
+
   it("n'affiche pas le bouton 'Seed possible' quand seed_match est absent", async () => {
     vi.mocked(libraryResults).mockResolvedValue({ items: [MATRIX_ITEM], total: 1, season_packs: [] });
     renderPage();
