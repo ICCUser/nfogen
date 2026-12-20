@@ -322,10 +322,13 @@ def catch_up() -> int:
             hashes, error = _client_hashes()
             if error is None:
                 store = staged_seed_store.get_all()
+                results = gapscan_runner.results()
                 for title in _titles():
                     if not title.infohash or title.infohash in hashes:
                         continue
                     if store.get(title.infohash, {}).get("reason"):
+                        continue
+                    if title_block(title, results, store) is not None:
                         continue
                     stage_seed_job_runner.seed_one(title, auto=True)
                     started += 1

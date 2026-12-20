@@ -356,3 +356,22 @@ def test_replace_starts_cross_seed(monkeypatch):
     assert staged_seed_service.replace_with_c411("ddd") == "job-x"
     assert seen == {"guid": "g1", "local_paths": ["/m/a.mkv"], "staging_dir": "/staging",
                     "release_name": "X.C411.Name-GRP"}
+
+
+def test_catch_up_skips_blocked(monkeypatch):
+    titles = [
+        StagedTitle(release_name="Dup", torrent_path="/st/Dup.torrent", infohash="ddd", staged_at=1.0,
+                    error=None, size=4242),
+        StagedTitle(release_name="Ok", torrent_path="/st/Ok.torrent", infohash="ooo", staged_at=1.0,
+                    error=None, size=1),
+    ]
+    monkeypatch.setattr(staged_seed_service, "_titles", lambda: titles)
+    monkeypatch.setattr(staged_seed_service, "_qbittorrent", lambda: FakeQB([]))
+    monkeypatch.setattr(staged_seed_service, "_tracker", lambda: None)
+    monkeypatch.setattr(gapscan_config_store, "effective_auto_seed", lambda: True)
+    monkeypatch.setattr("nfogen.gapscan_runner.results",
+                        lambda **k: [_gap_result(["/m/a.mkv"], [_sized("x", 4242)])])
+    seeded = []
+    monkeypatch.setattr(stage_seed_job_runner, "seed_one", lambda t, auto: seeded.append(t.release_name))
+    staged_seed_service.catch_up()
+    assert seeded == ["Ok"]
