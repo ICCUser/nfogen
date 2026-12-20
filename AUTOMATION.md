@@ -1241,6 +1241,22 @@ seed automatique optionnel (`auto_seed`). La file et l'ajout manuel
 décrits ci-dessous sont retirés (`GET /gapscan/seed-queue`,
 `POST /gapscan/seed-queue/add`) ; historique conservé pour mémoire.
 
+**Règles de mise en scène** (`nfogen/staging_rules.py`) : un titre qui ne
+peut pas partir sur C411 n'est pas mis en scène. Doublon exact (une release
+du dernier scan a la taille du fichier à l'octet près) et slot « battu » ou
+« aucun slot » bloquent l'aperçu et la confirmation ; le marqueur
+HDLight/4KLight est corrigé dans le nom proposé et un nom final faux est
+refusé. Titre jamais scanné ou faits inconnus : aucun blocage.
+
+**Cross-seed** (`nfogen/seed_match_job_runner.py`) : pour un titre déjà sur
+C411, le torrent d'origine est téléchargé et les fichiers locaux sont liés
+sous ses noms exacts dans le dossier de mise en scène (association par
+taille exacte ; un doute arrête tout avant écriture), puis ajouté en pause,
+vérifié et lancé. Dans « Mes seeds », un doublon déjà mis en scène peut être
+remplacé par le torrent C411 (`POST /gapscan/staged/{infohash}/replace`,
+notre titre est retiré une fois le seed lancé) ; un titre non envoyable peut
+être retiré (`POST /gapscan/staged/{infohash}/remove`).
+
 **Ancienne file d'attente "À mettre en seed"** (`/seed-queue`) : liste
 les titres déjà envoyés à C411 (voir sous-projet 5) mais pas encore
 ajoutés à un client de seed (`GET /gapscan/seed-queue`, alimentée par

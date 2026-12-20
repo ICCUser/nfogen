@@ -9,6 +9,28 @@ vrai début du suivi de version, pas une continuité directe de `0.1.0`.
 
 ## [Non publié]
 
+### Ajouté
+
+- Cross-seed d'une release déjà sur C411 avec ton propre fichier : bouton
+  « Cross-seed » dans la Bibliothèque pour les titres « Déjà sur C411 ». Le
+  torrent C411 est téléchargé, ton fichier est lié sous ses noms exacts dans
+  le dossier de mise en scène (aucun espace disque en plus, la médiathèque
+  n'est jamais renommée), puis vérifié et lancé.
+- « Mes seeds » signale les titres qui ne partiront pas sur C411 (doublon
+  exact, slot battu ou absent, marqueur HDLight faux) et propose
+  « Remplacer par le torrent C411 » ou « Retirer » (torrent retiré de
+  qBittorrent, fichiers de mise en scène supprimés, média intact).
+
+### Modifié
+
+- La mise en scène refuse un titre déjà sur C411 (même fichier à l'octet
+  près), un slot battu ou sans slot, et un nom dont le marqueur
+  HDLight/4KLight ne correspond pas au débit. Les contrôles sont refaits au
+  moment de confirmer, mise en scène automatique comprise.
+- Le nom proposé ajoute ou retire tout seul HDLight/4KLight selon le débit
+  vidéo réel, avec une note qui explique la correction.
+- « Tout seeder » et le seed automatique ignorent les titres non envoyables.
+
 ## [3.3.1] - 2026-12-20
 
 ### Corrigé
