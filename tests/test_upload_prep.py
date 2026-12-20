@@ -2743,3 +2743,65 @@ def test_send_to_tracker_animation_movie_goes_to_animation_subcategory(tmp_path,
         profile="c411", media_type="movie", radarr_movie_id=42, tmdb_id=603,
     )
     assert captured["subcategory_id"] == 1
+
+
+def test_source_release_name_collapses_episodes_of_a_pack():
+    from nfogen.upload_prep import source_release_name
+    originals = {
+        f"a{i}.mkv": f"Trailer.Park.Boys.S07E0{i}.VOSTFR.1080p.NF.WEB-DL.x264-ARK01.mkv" for i in range(1, 10)
+    }
+    originals["a10.mkv"] = "Trailer.Park.Boys.S07E10.FiNAL.VOSTFR.1080p.NF.WEB-DL.x264-ARK01.mkv"
+    assert source_release_name(originals) == "Trailer.Park.Boys.S07.VOSTFR.1080p.NF.WEB-DL.x264-ARK01"
+
+
+def test_source_release_name_single_movie_and_unknown():
+    from nfogen.upload_prep import source_release_name
+    single = {"f.mkv": "Film.2020.1080p.WEB-DL.H264-T.mkv"}
+    assert source_release_name(single) == "Film.2020.1080p.WEB-DL.H264-T"
+    assert source_release_name({}) is None and source_release_name(None) is None
+
+
+def _send_webrip(tmp_path, monkeypatch, originals):
+    name = "Film.2020.MULTI.VFF.1080p.WEBRip.NF.AC3.x264-TEAM"
+    for ext, data in ((".mkv", b"video"), (".torrent", b"torrent"), (".nfo", b"General")):
+        (tmp_path / f"{name}{ext}").write_bytes(data)
+    monkeypatch.setattr(
+        "nfogen.upload_prep.gapscan_config_store.effective_tracker", lambda profile: ("k", "https://c411.org"),
+    )
+    monkeypatch.setattr("nfogen.upload_prep._original_names", lambda r, s: originals)
+    captured: dict = {}
+
+    class FakeUploadClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def check_duplicates(self, tmdb_id, tmdb_type):
+            return []
+
+        def create_draft(self, **kwargs):
+            captured.update(kwargs)
+            return {"id": 1, "url": "u"}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("nfogen.upload_prep.C411UploadClient", FakeUploadClient)
+    result = send_to_tracker(
+        release_name=name, staged_path=str(tmp_path / f"{name}.mkv"),
+        torrent_path=str(tmp_path / f"{name}.torrent"), nfo_path=str(tmp_path / f"{name}.nfo"),
+        profile="c411", media_type="movie", radarr_movie_id=42, tmdb_id=603,
+    )
+    return captured["description"], result
+
+
+def test_send_webrip_description_names_the_source_release(tmp_path, monkeypatch):
+    originals = {"x.mkv": "Film.2020.1080p.NF.WEB-DL.x264-SRC.mkv"}
+    description, result = _send_webrip(tmp_path, monkeypatch, originals)
+    assert "Release source :[/b] Film.2020.1080p.NF.WEB-DL.x264-SRC" in description
+    assert "release source" not in (result.presentation_warning or "").lower()
+
+
+def test_send_webrip_without_known_source_warns(tmp_path, monkeypatch):
+    description, result = _send_webrip(tmp_path, monkeypatch, {})
+    assert "Release source" not in description
+    assert "release source" in (result.presentation_warning or "").lower()

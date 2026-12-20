@@ -22,7 +22,8 @@
 [b][size=120]Détails techniques[/size][/b]
 [list]
 [*]Vidéo : {{ video_codec }} {{ resolution }}p ({{ source }}){% if hdr_format %} {{ hdr_format }}{% endif %}
-{% if video_bit_rate_kbps %}[*]Débit vidéo : {{ video_bit_rate_kbps }} kb/s
+{% if source_release is defined and source_release %}[*][b]Release source :[/b] {{ source_release }}
+{% endif %}{% if video_bit_rate_kbps %}[*]Débit vidéo : {{ video_bit_rate_kbps }} kb/s
 {% endif %}{% if container %}[*]Conteneur : {{ container }}
 {% endif %}{% if audio_rows %}[*]Langue(s) : {{ audio_rows|map(attribute="language")|join(", ") }}
 {% endif %}[/list]

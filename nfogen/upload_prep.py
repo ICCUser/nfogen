@@ -599,6 +599,25 @@ UNKNOWN_ORIGINAL_NAME_WARNING = (
 )
 
 
+_EPISODE_TOKEN = re.compile(r"(?i)(S\d{2,})E\d{2,}(?:-?E\d{2,})*")
+_FINAL_TOKEN = re.compile(r"(?i)\.FiNAL(?=\.)")
+
+
+def source_release_name(originals: Optional[dict[str, str]]) -> Optional[str]:
+    """Nom de la release source d'un reencodage (WEBRip), d'apres les noms
+    d'origine Radarr/Sonarr : extension retiree, episodes ramenes a la saison
+    pour un pack (S07E01 -> S07). Le nom le plus frequent l'emporte ; None si
+    aucun nom d'origine n'est connu (jamais devine)."""
+    counts: dict[str, int] = {}
+    for original in (originals or {}).values():
+        stem = strip_ext(original)
+        collapsed = _FINAL_TOKEN.sub("", _EPISODE_TOKEN.sub(r"\1", stem))
+        counts[collapsed] = counts.get(collapsed, 0) + 1
+    if not counts:
+        return None
+    return max(counts, key=lambda k: counts[k])
+
+
 def _original_names(
     radarr_movie_id: Optional[int], sonarr_series_id: Optional[int],
 ) -> Optional[dict[str, str]]:
@@ -1044,6 +1063,16 @@ def send_to_tracker(
             "obligatoire dans la présentation pour une source WEB/WEB-DL "
             "(voir Films & Vidéos, règle 'Les Sources') : à compléter manuellement."
         )
+    # "Indiquer dans la description le nom de la release source utilisee pour
+    # l'encodage WEBRip" (moderation C411).
+    source_release = None
+    if "WEBRIP" in source_value.upper():
+        source_release = source_release_name(_original_names(radarr_movie_id, sonarr_series_id))
+        if source_release is None:
+            presentation_warnings.append(
+                "Release source du WEBRip inconnue (Radarr/Sonarr n'a pas le nom d'origine) — "
+                "à ajouter manuellement dans la description."
+            )
     presentation_warning = "\n".join(presentation_warnings) or None
 
     # "L'hebergeur que tu
@@ -1063,6 +1092,7 @@ def send_to_tracker(
             "imdb_url": imdb_url,
             "resolution": capture_values.get("resolution", ""),
             "source": source_value,
+            "source_release": source_release,
             "vod_platform": vod_platform,
             "video_codec": capture_values.get("video_codec", ""),
             "audio_languages": audio_languages,
