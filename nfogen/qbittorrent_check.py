@@ -8,6 +8,8 @@ import time
 from typing import Any, Literal, Optional
 
 _POLL_INTERVAL_SECONDS = 1.5
+# Delai laisse a qBittorrent pour entamer la verification forcee.
+RECHECK_GRACE_SECONDS = 30.0
 CHECK_TIMEOUT_SECONDS = 300.0
 
 # Verification terminee, fichier complet (progression 100 %) : a l'arret
@@ -28,9 +30,15 @@ CheckOutcome = Literal["complete", "mismatch", "timeout", "cancelled"]
 def wait_for_check(
     qb: Any, infohash: str, cancel_event: threading.Event, *,
     timeout: Optional[float] = None, poll: Optional[float] = None,
+    recheck_grace: float = RECHECK_GRACE_SECONDS,
 ) -> CheckOutcome:
     deadline = time.monotonic() + (CHECK_TIMEOUT_SECONDS if timeout is None else timeout)
     interval = _POLL_INTERVAL_SECONDS if poll is None else poll
+    # qBittorrent 5 peut laisser a 0 % un torrent ajoute a l'arret sans l'avoir
+    # verifie : avant de conclure a un ecart, une verification forcee (une fois).
+    recheck = getattr(qb, "recheck", None)
+    rechecked_at: Optional[float] = None
+    saw_checking = False
     while time.monotonic() < deadline:
         if cancel_event.is_set():
             return "cancelled"
@@ -38,9 +46,18 @@ def wait_for_check(
         if entry is not None:
             state = entry.get("state")
             progress = entry.get("progress", 0.0)
-            if state in VERIFIED_COMPLETE_STATES:
-                return "complete" if progress == 1.0 else "mismatch"
-            if state in VERIFIED_MISMATCH_STATES:
-                return "mismatch"
+            complete = state in VERIFIED_COMPLETE_STATES and progress == 1.0
+            if complete:
+                return "complete"
+            if str(state).startswith("checking") or state == "queuedForChecking":
+                saw_checking = True
+            elif state in VERIFIED_COMPLETE_STATES or state in VERIFIED_MISMATCH_STATES:
+                if recheck is None:
+                    return "mismatch"
+                if rechecked_at is None:
+                    recheck(infohash)
+                    rechecked_at = time.monotonic()
+                elif saw_checking or time.monotonic() - rechecked_at >= recheck_grace:
+                    return "mismatch"
         time.sleep(interval)
     return "timeout"

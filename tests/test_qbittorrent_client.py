@@ -264,3 +264,16 @@ def test_delete_keeps_files():
     _client(handler).delete("abc123")
     assert seen["path"] == "/api/v2/torrents/delete"
     assert b"hashes=abc123" in seen["body"] and b"deleteFiles=false" in seen["body"]
+
+
+def test_recheck_posts_hash():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.url.path, request.content))
+        if request.url.path == "/api/v2/auth/login":
+            return httpx.Response(200, text="Ok.")
+        return httpx.Response(200, text="")
+
+    _client(handler).recheck("abc123")
+    assert calls[1][0] == "/api/v2/torrents/recheck" and b"abc123" in calls[1][1]

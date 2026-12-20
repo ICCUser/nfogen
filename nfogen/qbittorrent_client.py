@@ -127,6 +127,18 @@ class QBittorrentClient:
         except httpx.HTTPError as exc:
             raise QBittorrentError(f"Reprise du torrent {torrent_hash} échouée : {exc}") from exc
 
+    def recheck(self, torrent_hash: str) -> None:
+        """`POST /api/v2/torrents/recheck` -- force la verification des fichiers."""
+        if not self._logged_in:
+            self._login()
+        try:
+            response = self._client.post(
+                f"{self._base_url}/api/v2/torrents/recheck", data={"hashes": torrent_hash},
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise QBittorrentError(f"Vérification du torrent {torrent_hash} impossible : {exc}") from exc
+
     def delete(self, torrent_hash: str) -> None:
         """`POST /api/v2/torrents/delete` -- retire le torrent du client SANS
         jamais supprimer ses fichiers (`deleteFiles=false`)."""
