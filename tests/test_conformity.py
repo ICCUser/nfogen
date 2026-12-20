@@ -296,3 +296,22 @@ def test_check_file_light_marker_disabled():
     quality = ReleaseQuality(raw="Film.2020.1080p.BluRay.x265-T", source="BLURAY")
     verdict = conformity.check_file(_facts(br=5_000_000), quality, RULES, check_light_marker=False)
     assert verdict.status == "conforme"
+
+
+def test_light_marker_issue_for_missing():
+    issue = conformity.light_marker_issue_for(
+        "Film.2020.1080p.BluRay.EAC3.x265-W", _facts(br=4_840_000), RULES,
+    )
+    assert issue is not None and issue.kind == "missing" and issue.marker == "HDLight"
+
+
+def test_light_marker_issue_for_marker_present():
+    assert conformity.light_marker_issue_for(
+        "Film.2020.1080p.BluRay.HDLight.EAC3.x265-W", _facts(br=4_840_000), RULES,
+    ) is None
+
+
+def test_light_marker_issue_for_720p():
+    assert conformity.light_marker_issue_for(
+        "Film.2020.720p.BluRay.EAC3.x265-W", _facts(w=1280, h=720, br=1_000_000), RULES,
+    ) is None

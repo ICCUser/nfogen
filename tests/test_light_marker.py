@@ -129,3 +129,42 @@ def test_issue_message_texts():
         "F.2020.1080p.BluRay.HDLight.x265-T", "1080", "h265", "BluRay", None, 7_000_000, CFG,
     )
     assert issue_message(floor) == "Débit vidéo ≥ 6 000 kb/s pour du x265 1080p : retire HDLight du titre"
+
+
+# --- correction du nom (apply_light_marker) ---------------------------------
+
+from nfogen.light_marker import LightMarkerIssue, apply_light_marker  # noqa: E402
+
+
+def _issue(kind, marker="HDLight"):
+    return LightMarkerIssue(kind=kind, marker=marker, threshold_kbps=6000, bit_rate_kbps=4840,
+                            codec_label="x265", resolution="1080")
+
+
+def test_apply_inserts_marker_after_source():
+    name = "Banlieue.13.2004.VFF.1080p.BluRay.EAC3.5.1.x265-Winks"
+    assert apply_light_marker(name, _issue("missing"), "BluRay") == \
+        "Banlieue.13.2004.VFF.1080p.BluRay.HDLight.EAC3.5.1.x265-Winks"
+
+
+def test_apply_source_match_ignores_case():
+    name = "Banlieue.13.2004.VFF.1080p.BluRay.EAC3.5.1.x265-Winks"
+    assert apply_light_marker(name, _issue("missing"), "BLURAY") == \
+        "Banlieue.13.2004.VFF.1080p.BluRay.HDLight.EAC3.5.1.x265-Winks"
+
+
+def test_apply_inserts_after_multi_token_source():
+    name = "X.2020.MULTI.1080p.WEBRip.NF.AC3.x264-T"
+    assert apply_light_marker(name, _issue("missing"), "WEBRip.NF") == \
+        "X.2020.MULTI.1080p.WEBRip.NF.HDLight.AC3.x264-T"
+
+
+def test_apply_removes_superfluous_marker():
+    name = "X.2020.1080p.BluRay.HDLight.AC3.x264-T"
+    assert apply_light_marker(name, _issue("superfluous"), "BluRay") == "X.2020.1080p.BluRay.AC3.x264-T"
+
+
+def test_apply_unknown_source_leaves_name():
+    name = "X.2020.1080p.AC3.x264-T"
+    assert apply_light_marker(name, _issue("missing"), None) == name
+    assert apply_light_marker(name, _issue("missing"), "BluRay") == name

@@ -14,8 +14,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
 
-from .light_marker import issue_message, light_marker_issue
-from .quality import ReleaseQuality
+from .light_marker import LightMarkerIssue, issue_message, light_marker_issue
+from .quality import ReleaseQuality, parse_release_name
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +162,29 @@ def _language_tag(language: Optional[str], codes: dict[str, str]) -> Optional[st
     return codes.get(key) or codes.get(key.split("-")[0]) or key.upper()
 
 
+def _light_marker_issue(
+    quality: ReleaseQuality, facts: dict[str, Any], rules: dict[str, Any],
+) -> Optional[LightMarkerIssue]:
+    res = resolution_class(facts.get("width"), facts.get("height"))
+    if res not in ("1080", "2160"):
+        return None
+    source = (quality.source or "").upper()
+    pure = bool(quality.pure or source == "REMUX")
+    return light_marker_issue(
+        quality.raw, res, codec_family(facts.get("video_format")), "REMUX" if pure else source,
+        facts.get("video_bit_rate"), _video_bit_rate_floor(facts), rules,
+    )
+
+
+def light_marker_issue_for(
+    name: str, facts: dict[str, Any], rules: dict[str, Any],
+) -> Optional[LightMarkerIssue]:
+    """Verdict du marqueur HDLight/4KLight pour un nom de release donne et
+    les faits techniques de son fichier (None : rien a corriger ou pas
+    assez d'informations)."""
+    return _light_marker_issue(parse_release_name(name), facts, rules)
+
+
 def _check_video(facts: dict[str, Any], quality: Optional[ReleaseQuality], rules: dict[str, Any],
                  out: dict[str, list[str]], check_light_marker: bool = True) -> None:
     fmt = facts.get("video_format")
@@ -196,11 +219,8 @@ def _check_video(facts: dict[str, Any], quality: Optional[ReleaseQuality], rules
         label = f"{_CODEC_LABELS.get(family or '', fmt)} {_RESOLUTION_LABELS[res or 'sd']}"
         _check_bit_rate(facts, minimum, label, out)
 
-    if check_light_marker and quality is not None and res in ("1080", "2160"):
-        issue = light_marker_issue(
-            quality.raw, res, family, "REMUX" if pure else source,
-            facts.get("video_bit_rate"), _video_bit_rate_floor(facts), rules,
-        )
+    if check_light_marker and quality is not None:
+        issue = _light_marker_issue(quality, facts, rules)
         if issue is not None:
             out["refusals"].append(issue_message(issue))
 

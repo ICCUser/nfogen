@@ -101,3 +101,22 @@ def issue_message(issue: LightMarkerIssue) -> str:
         f"Débit vidéo {_kbps(issue.bit_rate_kbps)} kb/s ≥ {threshold} kb/s {fmt} : "
         f"retire {issue.marker} du titre"
     )
+
+
+def apply_light_marker(name: str, issue: LightMarkerIssue, source: Optional[str]) -> str:
+    """Nom corrige : marqueur insere juste apres le jeton de source
+    ("missing"), ou retire ("superfluous"). Source absente ou introuvable
+    dans le nom : nom inchange (jamais un marqueur place au hasard)."""
+    tokens = name.split(".")
+    if issue.kind == "superfluous":
+        kept = [t for t in tokens if t.lower() != issue.marker.lower()]
+        return ".".join(kept)
+    if not source:
+        return name
+    wanted = [t.lower() for t in source.split(".") if t]
+    lowered = [t.lower() for t in tokens]
+    for start in range(len(tokens) - len(wanted) + 1):
+        if lowered[start:start + len(wanted)] == wanted:
+            end = start + len(wanted)
+            return ".".join(tokens[:end] + [issue.marker] + tokens[end:])
+    return name
